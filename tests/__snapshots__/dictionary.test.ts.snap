@@ -1,0 +1,149 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`data dictionary > markdown snapshot 1`] = `
+"# Data dictionary — Retail Sales (sample)
+
+Sample Kimball star schema for a retail business: order lines and daily inventory snapshots.
+
+## sales.dim_customer
+
+**Kind:** dimension (SCD2)  
+**Description:** Customers, history tracked with SCD Type 2.  
+
+| Column | Type | Role | Nullable | PII | References | Description |
+|---|---|---|---|---|---|---|
+| customer_sk | bigint | surrogate key | no |  |  | Surrogate key for customer versions. |
+| customer_id | string | natural key | no |  |  | Customer id from the CRM. |
+| full_name | string | attribute | yes | yes |  | Customer full name. |
+| email | string | attribute | yes | yes |  | Primary email address. Mask outside the restricted role. |
+| phone | string | attribute | yes | yes |  |  |
+| city | string | attribute | yes |  |  | City of the billing address. |
+| country | string | attribute | yes |  |  | ISO 3166-1 alpha-2 country code. |
+| customer_segment | string | attribute | yes |  |  | Marketing segment, e.g. Consumer, SMB, Enterprise. |
+| loyalty_tier | string | attribute | yes |  |  | Loyalty programme tier (tracked as SCD2). |
+| valid_from | timestamp | scd meta | no |  |  | Start of the validity window for this version of the row. |
+| valid_to | timestamp | scd meta | yes |  |  | End of the validity window (NULL or far-future date for the current version). |
+| is_current | boolean | scd meta | no |  |  | TRUE for the current version of the row. |
+| created_at | timestamp | audit | no |  |  | Timestamp the row was inserted by the load process. |
+| updated_at | timestamp | audit | no |  |  | Timestamp the row was last updated by the load process. |
+
+## sales.dim_date
+
+**Kind:** dimension (SCD0)  
+**Description:** Standard calendar date dimension, one row per day.  
+
+| Column | Type | Role | Nullable | PII | References | Description |
+|---|---|---|---|---|---|---|
+| date_key | integer | surrogate key | no |  |  | Surrogate key in YYYYMMDD format, e.g. 20240131. |
+| full_date | date | natural key | no |  |  | Calendar date. |
+| day_of_week | integer | attribute | no |  |  | ISO day of week, 1 = Monday … 7 = Sunday. |
+| day_name | string | attribute | no |  |  | Day name, e.g. Monday. |
+| day_of_month | integer | attribute | no |  |  | Day of month, 1–31. |
+| week_of_year | integer | attribute | no |  |  | ISO week number, 1–53. |
+| month | integer | attribute | no |  |  | Month number, 1–12. |
+| month_name | string | attribute | no |  |  | Month name, e.g. January. |
+| quarter | integer | attribute | no |  |  | Calendar quarter, 1–4. |
+| year | integer | attribute | no |  |  | Calendar year. |
+| is_weekend | boolean | attribute | no |  |  | TRUE on Saturday and Sunday. |
+| is_holiday | boolean | attribute | no |  |  | TRUE on public holidays (populate from a holiday calendar). |
+| fiscal_year | integer | attribute | no |  |  | Fiscal year (configure fiscal calendar start in the load logic). |
+| fiscal_quarter | integer | attribute | no |  |  | Fiscal quarter, 1–4. |
+
+## sales.dim_product
+
+**Kind:** dimension (SCD2)  
+**Description:** Products, history tracked with SCD Type 2.  
+
+| Column | Type | Role | Nullable | PII | References | Description |
+|---|---|---|---|---|---|---|
+| product_sk | bigint | surrogate key | no |  |  | Surrogate key for product versions. |
+| product_id | string | natural key | no |  |  | SKU from the product master. |
+| product_name | string | attribute | yes |  |  | Product display name. |
+| brand | string | attribute | yes |  |  | Brand name. |
+| category | string | attribute | yes |  |  | Top-level merchandise category. |
+| subcategory | string | attribute | yes |  |  | Merchandise subcategory. |
+| list_price | decimal(18,2) | attribute | yes |  |  | Current list price at the time of the version. |
+| valid_from | timestamp | scd meta | no |  |  | Start of the validity window for this version of the row. |
+| valid_to | timestamp | scd meta | yes |  |  | End of the validity window (NULL or far-future date for the current version). |
+| is_current | boolean | scd meta | no |  |  | TRUE for the current version of the row. |
+| created_at | timestamp | audit | no |  |  | Timestamp the row was inserted by the load process. |
+| updated_at | timestamp | audit | no |  |  | Timestamp the row was last updated by the load process. |
+
+## sales.dim_promotion
+
+**Kind:** dimension (SCD1)  
+**Description:** Promotions and campaigns (SCD Type 1).  
+
+| Column | Type | Role | Nullable | PII | References | Description |
+|---|---|---|---|---|---|---|
+| promotion_sk | bigint | surrogate key | no |  |  | Surrogate key for promotion. -1 = no promotion. |
+| promotion_id | string | natural key | no |  |  | Promotion code from the campaign tool. |
+| promotion_name | string | attribute | yes |  |  | Promotion name. |
+| promotion_type | string | attribute | yes |  |  | Discount, bundle, coupon, etc. |
+| discount_pct | decimal(5,2) | attribute | yes |  |  | Nominal discount percentage. |
+| start_date | date | attribute | yes |  |  | Promotion start date. |
+| end_date | date | attribute | yes |  |  | Promotion end date. |
+| created_at | timestamp | audit | no |  |  | Timestamp the row was inserted by the load process. |
+| updated_at | timestamp | audit | no |  |  | Timestamp the row was last updated by the load process. |
+
+## sales.dim_store
+
+**Kind:** dimension (SCD1)  
+**Description:** Physical and online stores (SCD Type 1, overwrite).  
+
+| Column | Type | Role | Nullable | PII | References | Description |
+|---|---|---|---|---|---|---|
+| store_sk | bigint | surrogate key | no |  |  | Surrogate key for store. |
+| store_id | string | natural key | no |  |  | Store code from the ERP. |
+| store_name | string | attribute | yes |  |  | Store name. |
+| store_type | string | attribute | yes |  |  | Flagship, mall, outlet or online. |
+| city | string | attribute | yes |  |  | Store city. |
+| region | string | attribute | yes |  |  | Sales region. |
+| country | string | attribute | yes |  |  | ISO 3166-1 alpha-2 country code. |
+| opened_date | date | attribute | yes |  |  | Date the store opened. |
+| created_at | timestamp | audit | no |  |  | Timestamp the row was inserted by the load process. |
+| updated_at | timestamp | audit | no |  |  | Timestamp the row was last updated by the load process. |
+
+## sales.fact_inventory_snapshot
+
+**Kind:** fact (periodic snapshot)  
+**Grain:** One row per product per store per day.  
+**Description:** Daily end-of-day stock levels.  
+
+| Column | Type | Role | Nullable | PII | References | Description |
+|---|---|---|---|---|---|---|
+| snapshot_date_key | integer | foreign key | no |  | dim_date.date_key | Snapshot date. |
+| product_sk | bigint | foreign key | no |  | dim_product.product_sk | Product. |
+| store_sk | bigint | foreign key | no |  | dim_store.store_sk | Store holding the stock. |
+| snapshot_date | date | attribute | no |  |  | Snapshot calendar date (for partitioning). |
+| on_hand_qty | integer | measure (semi-additive) | no |  |  | Units on hand at end of day. Additive across product/store, not across time (use average or period-end). |
+| on_order_qty | integer | measure (semi-additive) | no |  |  | Units on open purchase orders at end of day. Not additive across time. |
+| inventory_value | decimal(18,2) | measure (semi-additive) | no |  |  | on_hand_qty × unit cost. Not additive across time. |
+| created_at | timestamp | audit | no |  |  | Load timestamp. |
+
+## sales.fact_sales
+
+**Kind:** fact (transaction)  
+**Grain:** One row per order line.  
+**Description:** Retail sales at order-line level.  
+
+| Column | Type | Role | Nullable | PII | References | Description |
+|---|---|---|---|---|---|---|
+| sales_line_sk | bigint | surrogate key | no |  |  | Surrogate key for the order line. |
+| order_date_key | integer | foreign key | no |  | dim_date.date_key | Order date (role-playing dim_date). |
+| ship_date_key | integer | foreign key | no |  | dim_date.date_key | Ship date (role-playing dim_date). |
+| customer_sk | bigint | foreign key | no |  | dim_customer.customer_sk | Customer version at order time. |
+| product_sk | bigint | foreign key | no |  | dim_product.product_sk | Product version at order time. |
+| store_sk | bigint | foreign key | no |  | dim_store.store_sk | Selling store. |
+| promotion_sk | bigint | foreign key | no |  | dim_promotion.promotion_sk | Applied promotion (-1 when none). |
+| order_number | string | degenerate dimension | no |  |  | Order number from the POS / web shop. |
+| order_line_number | integer | degenerate dimension | no |  |  | Line number within the order. |
+| order_ts | timestamp | attribute | no |  |  | Order timestamp (store local time). |
+| quantity | integer | measure (additive) | no |  |  | Units sold. |
+| unit_price | decimal(18,2) | measure (non-additive) | no |  |  | Selling price per unit. Do not sum; derive as net_amount / quantity. |
+| discount_amount | decimal(18,2) | measure (additive) | no |  |  | Total discount on the line. |
+| net_amount | decimal(18,2) | measure (additive) | no |  |  | Line revenue after discounts, before tax. |
+| created_at | timestamp | audit | no |  |  | Timestamp the row was inserted by the load process. |
+| updated_at | timestamp | audit | no |  |  | Timestamp the row was last updated by the load process. |
+"
+`;

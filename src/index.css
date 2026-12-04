@@ -1,0 +1,49 @@
+@import "tailwindcss";
+@import "@xyflow/react/dist/style.css";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --color-fact: #b45309;
+  --color-fact-bg: #fef3c7;
+  --color-dimension: #0369a1;
+  --color-dimension-bg: #e0f2fe;
+  --color-bridge: #6d28d9;
+  --color-bridge-bg: #ede9fe;
+  --color-staging: #475569;
+  --color-staging-bg: #e2e8f0;
+}
+
+html, body, #root { height: 100%; }
+body { @apply bg-slate-50 text-slate-800 antialiased; font-size: 13px; }
+
+/* Dense form controls */
+.input {
+  @apply h-7 w-full rounded-md border border-slate-300 bg-white px-2 text-[12.5px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 disabled:bg-slate-100 disabled:text-slate-400;
+}
+textarea.input { @apply h-auto py-1.5 leading-snug; }
+select.input { @apply pr-6; }
+.input-bare {
+  @apply h-6 w-full rounded border border-transparent bg-transparent px-1 text-[12px] outline-none hover:border-slate-200 focus:border-indigo-500 focus:bg-white;
+}
+.label { @apply mb-1 block text-[11px] font-medium uppercase tracking-wide text-slate-500; }
+
+.react-flow__handle { width: 8px; height: 8px; min-width: 0; min-height: 0; border: 1.5px solid #fff; background: #94a3b8; }
+.react-flow__handle.connectingto, .react-flow__handle.valid { background: #4f46e5; }
+.react-flow__node.selected .dwm-node { box-shadow: 0 0 0 2px #6366f1, 0 8px 20px -6px rgb(15 23 42 / .25); }
+.react-flow__edge.selected .react-flow__edge-path { stroke: #4f46e5 !important; stroke-width: 2.25 !important; }
+
+.sql .kw { color: #7c3aed; font-weight: 600; }
+.sql .ty { color: #0369a1; }
+.sql .str { color: #15803d; }
+.sql .com { color: #94a3b8; font-style: italic; }
+.sql .num { color: #c2410c; }
+.sql .id { color: #b45309; }
+
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.toast-in { animation: toast-in .18s ease-out; }
+@keyframes flash { from { background: #e0e7ff; } to { background: transparent; } }
+.flash { animation: flash 1.6s ease-out; }
+
+.no-spin::-webkit-outer-spin-button, .no-spin::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.no-spin { -moz-appearance: textfield; }

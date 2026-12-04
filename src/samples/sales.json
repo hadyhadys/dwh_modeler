@@ -1,0 +1,1240 @@
+{
+  "schemaVersion": 1,
+  "id": "prj_sample_sales",
+  "name": "Retail Sales (sample)",
+  "description": "Sample Kimball star schema for a retail business: order lines and daily inventory snapshots.",
+  "createdAt": "2026-01-01T00:00:00.000Z",
+  "updatedAt": "2026-01-01T00:00:00.000Z",
+  "settings": {
+    "namingConvention": {
+      "factPrefix": "fact_",
+      "dimensionPrefix": "dim_",
+      "bridgePrefix": "bridge_",
+      "stagingPrefix": "stg_",
+      "enforceSnakeCase": true
+    },
+    "defaultDialect": "snowflake",
+    "defaultSchema": "sales",
+    "dlcUsingIceberg": false,
+    "dlcEmitNotNull": true,
+    "dlcCatalog": "DataLakeCatalog",
+    "bigqueryProjectId": "my-gcp-project"
+  },
+  "tables": [
+    {
+      "id": "t_fact_sales",
+      "name": "fact_sales",
+      "schema": "sales",
+      "kind": "fact",
+      "description": "Retail sales at order-line level.",
+      "columns": [
+        {
+          "id": "c_fact_sales__sales_line_sk",
+          "name": "sales_line_sk",
+          "logicalType": "bigint",
+          "nullable": false,
+          "description": "Surrogate key for the order line.",
+          "role": "surrogate_key",
+          "isPII": false
+        },
+        {
+          "id": "c_fact_sales__order_date_key",
+          "name": "order_date_key",
+          "logicalType": "integer",
+          "nullable": false,
+          "description": "Order date (role-playing dim_date).",
+          "role": "foreign_key",
+          "isPII": false
+        },
+        {
+          "id": "c_fact_sales__ship_date_key",
+          "name": "ship_date_key",
+          "logicalType": "integer",
+          "nullable": false,
+          "description": "Ship date (role-playing dim_date).",
+          "role": "foreign_key",
+          "isPII": false
+        },
+        {
+          "id": "c_fact_sales__customer_sk",
+          "name": "customer_sk",
+          "logicalType": "bigint",
+          "nullable": false,
+          "description": "Customer version at order time.",
+          "role": "foreign_key",
+          "isPII": false
+        },
+        {
+          "id": "c_fact_sales__product_sk",
+          "name": "product_sk",
+          "logicalType": "bigint",
+          "nullable": false,
+          "description": "Product version at order time.",
+          "role": "foreign_key",
+          "isPII": false
+        },
+        {
+          "id": "c_fact_sales__store_sk",
+          "name": "store_sk",
+          "logicalType": "bigint",
+          "nullable": false,
+          "description": "Selling store.",
+          "role": "foreign_key",
+          "isPII": false
+        },
+        {
+          "id": "c_fact_sales__promotion_sk",
+          "name": "promotion_sk",
+          "logicalType": "bigint",
+          "nullable": false,
+          "description": "Applied promotion (-1 when none).",
+          "role": "foreign_key",
+          "isPII": false
+        },
+        {
+          "id": "c_fact_sales__order_number",
+          "name": "order_number",
+          "logicalType": "string",
+          "nullable": false,
+          "description": "Order number from the POS / web shop.",
+          "role": "degenerate_dimension",
+          "isPII": false
+        },
+        {
+          "id": "c_fact_sales__order_line_number",
+          "name": "order_line_number",
+          "logicalType": "integer",
+          "nullable": false,
+          "description": "Line number within the order.",
+          "role": "degenerate_dimension",
+          "isPII": false
+        },
+        {
+          "id": "c_fact_sales__order_ts",
+          "name": "order_ts",
+          "logicalType": "timestamp",
+          "nullable": false,
+          "description": "Order timestamp (store local time).",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_fact_sales__quantity",
+          "name": "quantity",
+          "logicalType": "integer",
+          "nullable": false,
+          "description": "Units sold.",
+          "role": "measure",
+          "isPII": false,
+          "additivity": "additive"
+        },
+        {
+          "id": "c_fact_sales__unit_price",
+          "name": "unit_price",
+          "logicalType": "decimal",
+          "nullable": false,
+          "description": "Selling price per unit. Do not sum; derive as net_amount / quantity.",
+          "role": "measure",
+          "isPII": false,
+          "precision": 18,
+          "scale": 2,
+          "additivity": "non_additive"
+        },
+        {
+          "id": "c_fact_sales__discount_amount",
+          "name": "discount_amount",
+          "logicalType": "decimal",
+          "nullable": false,
+          "description": "Total discount on the line.",
+          "role": "measure",
+          "isPII": false,
+          "precision": 18,
+          "scale": 2,
+          "additivity": "additive"
+        },
+        {
+          "id": "c_fact_sales__net_amount",
+          "name": "net_amount",
+          "logicalType": "decimal",
+          "nullable": false,
+          "description": "Line revenue after discounts, before tax.",
+          "role": "measure",
+          "isPII": false,
+          "precision": 18,
+          "scale": 2,
+          "additivity": "additive"
+        },
+        {
+          "id": "c_fact_sales__created_at",
+          "name": "created_at",
+          "logicalType": "timestamp",
+          "nullable": false,
+          "description": "Timestamp the row was inserted by the load process.",
+          "role": "audit",
+          "isPII": false
+        },
+        {
+          "id": "c_fact_sales__updated_at",
+          "name": "updated_at",
+          "logicalType": "timestamp",
+          "nullable": false,
+          "description": "Timestamp the row was last updated by the load process.",
+          "role": "audit",
+          "isPII": false
+        }
+      ],
+      "fact": {
+        "grain": "One row per order line.",
+        "factType": "transaction"
+      },
+      "dimension": {
+        "scdType": 1,
+        "isConformed": false,
+        "isRolePlaying": false,
+        "isJunk": false
+      },
+      "physical": {
+        "snowflake": {
+          "clusterBy": [
+            "c_fact_sales__order_date_key",
+            "c_fact_sales__store_sk"
+          ],
+          "surrogateKeyStrategy": "sequence"
+        },
+        "bigquery": {
+          "partitionGranularity": "day",
+          "clusterBy": [
+            "c_fact_sales__store_sk",
+            "c_fact_sales__product_sk",
+            "c_fact_sales__customer_sk"
+          ],
+          "partitionColumnId": "c_fact_sales__order_ts"
+        },
+        "dlc": {
+          "partitions": [
+            {
+              "columnId": "c_fact_sales__order_ts",
+              "transform": "days"
+            },
+            {
+              "columnId": "c_fact_sales__store_sk",
+              "transform": "bucket",
+              "param": 16
+            }
+          ],
+          "formatVersion": "2",
+          "upsertEnabled": false,
+          "extraProperties": []
+        }
+      }
+    },
+    {
+      "id": "t_fact_inventory_snapshot",
+      "name": "fact_inventory_snapshot",
+      "schema": "sales",
+      "kind": "fact",
+      "description": "Daily end-of-day stock levels.",
+      "columns": [
+        {
+          "id": "c_fact_inventory_snapshot__snapshot_date_key",
+          "name": "snapshot_date_key",
+          "logicalType": "integer",
+          "nullable": false,
+          "description": "Snapshot date.",
+          "role": "foreign_key",
+          "isPII": false
+        },
+        {
+          "id": "c_fact_inventory_snapshot__product_sk",
+          "name": "product_sk",
+          "logicalType": "bigint",
+          "nullable": false,
+          "description": "Product.",
+          "role": "foreign_key",
+          "isPII": false
+        },
+        {
+          "id": "c_fact_inventory_snapshot__store_sk",
+          "name": "store_sk",
+          "logicalType": "bigint",
+          "nullable": false,
+          "description": "Store holding the stock.",
+          "role": "foreign_key",
+          "isPII": false
+        },
+        {
+          "id": "c_fact_inventory_snapshot__snapshot_date",
+          "name": "snapshot_date",
+          "logicalType": "date",
+          "nullable": false,
+          "description": "Snapshot calendar date (for partitioning).",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_fact_inventory_snapshot__on_hand_qty",
+          "name": "on_hand_qty",
+          "logicalType": "integer",
+          "nullable": false,
+          "description": "Units on hand at end of day. Additive across product/store, not across time (use average or period-end).",
+          "role": "measure",
+          "isPII": false,
+          "additivity": "semi_additive"
+        },
+        {
+          "id": "c_fact_inventory_snapshot__on_order_qty",
+          "name": "on_order_qty",
+          "logicalType": "integer",
+          "nullable": false,
+          "description": "Units on open purchase orders at end of day. Not additive across time.",
+          "role": "measure",
+          "isPII": false,
+          "additivity": "semi_additive"
+        },
+        {
+          "id": "c_fact_inventory_snapshot__inventory_value",
+          "name": "inventory_value",
+          "logicalType": "decimal",
+          "nullable": false,
+          "description": "on_hand_qty × unit cost. Not additive across time.",
+          "role": "measure",
+          "isPII": false,
+          "precision": 18,
+          "scale": 2,
+          "additivity": "semi_additive"
+        },
+        {
+          "id": "c_fact_inventory_snapshot__created_at",
+          "name": "created_at",
+          "logicalType": "timestamp",
+          "nullable": false,
+          "description": "Load timestamp.",
+          "role": "audit",
+          "isPII": false
+        }
+      ],
+      "fact": {
+        "grain": "One row per product per store per day.",
+        "factType": "periodic_snapshot"
+      },
+      "dimension": {
+        "scdType": 1,
+        "isConformed": false,
+        "isRolePlaying": false,
+        "isJunk": false
+      },
+      "physical": {
+        "snowflake": {
+          "clusterBy": [
+            "c_fact_inventory_snapshot__snapshot_date_key",
+            "c_fact_inventory_snapshot__store_sk"
+          ],
+          "surrogateKeyStrategy": "none"
+        },
+        "bigquery": {
+          "partitionGranularity": "day",
+          "clusterBy": [
+            "c_fact_inventory_snapshot__store_sk",
+            "c_fact_inventory_snapshot__product_sk"
+          ],
+          "partitionColumnId": "c_fact_inventory_snapshot__snapshot_date"
+        },
+        "dlc": {
+          "partitions": [
+            {
+              "columnId": "c_fact_inventory_snapshot__snapshot_date",
+              "transform": "months"
+            },
+            {
+              "columnId": "c_fact_inventory_snapshot__product_sk",
+              "transform": "bucket",
+              "param": 8
+            }
+          ],
+          "formatVersion": "2",
+          "upsertEnabled": false,
+          "extraProperties": []
+        }
+      }
+    },
+    {
+      "id": "t_dim_date",
+      "name": "dim_date",
+      "schema": "sales",
+      "kind": "dimension",
+      "description": "Standard calendar date dimension, one row per day.",
+      "columns": [
+        {
+          "id": "c_dim_date__date_key",
+          "name": "date_key",
+          "logicalType": "integer",
+          "nullable": false,
+          "description": "Surrogate key in YYYYMMDD format, e.g. 20240131.",
+          "role": "surrogate_key",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_date__full_date",
+          "name": "full_date",
+          "logicalType": "date",
+          "nullable": false,
+          "description": "Calendar date.",
+          "role": "natural_key",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_date__day_of_week",
+          "name": "day_of_week",
+          "logicalType": "integer",
+          "nullable": false,
+          "description": "ISO day of week, 1 = Monday … 7 = Sunday.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_date__day_name",
+          "name": "day_name",
+          "logicalType": "string",
+          "nullable": false,
+          "description": "Day name, e.g. Monday.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_date__day_of_month",
+          "name": "day_of_month",
+          "logicalType": "integer",
+          "nullable": false,
+          "description": "Day of month, 1–31.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_date__week_of_year",
+          "name": "week_of_year",
+          "logicalType": "integer",
+          "nullable": false,
+          "description": "ISO week number, 1–53.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_date__month",
+          "name": "month",
+          "logicalType": "integer",
+          "nullable": false,
+          "description": "Month number, 1–12.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_date__month_name",
+          "name": "month_name",
+          "logicalType": "string",
+          "nullable": false,
+          "description": "Month name, e.g. January.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_date__quarter",
+          "name": "quarter",
+          "logicalType": "integer",
+          "nullable": false,
+          "description": "Calendar quarter, 1–4.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_date__year",
+          "name": "year",
+          "logicalType": "integer",
+          "nullable": false,
+          "description": "Calendar year.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_date__is_weekend",
+          "name": "is_weekend",
+          "logicalType": "boolean",
+          "nullable": false,
+          "description": "TRUE on Saturday and Sunday.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_date__is_holiday",
+          "name": "is_holiday",
+          "logicalType": "boolean",
+          "nullable": false,
+          "description": "TRUE on public holidays (populate from a holiday calendar).",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_date__fiscal_year",
+          "name": "fiscal_year",
+          "logicalType": "integer",
+          "nullable": false,
+          "description": "Fiscal year (configure fiscal calendar start in the load logic).",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_date__fiscal_quarter",
+          "name": "fiscal_quarter",
+          "logicalType": "integer",
+          "nullable": false,
+          "description": "Fiscal quarter, 1–4.",
+          "role": "attribute",
+          "isPII": false
+        }
+      ],
+      "fact": {
+        "grain": "",
+        "factType": "transaction"
+      },
+      "dimension": {
+        "scdType": 0,
+        "isConformed": true,
+        "isRolePlaying": true,
+        "isJunk": false
+      },
+      "physical": {
+        "snowflake": {
+          "clusterBy": [
+            "c_dim_date__year"
+          ],
+          "surrogateKeyStrategy": "none"
+        },
+        "bigquery": {
+          "partitionGranularity": "day",
+          "clusterBy": [
+            "c_dim_date__year",
+            "c_dim_date__month"
+          ]
+        },
+        "dlc": {
+          "partitions": [
+            {
+              "columnId": "c_dim_date__year",
+              "transform": "identity"
+            }
+          ],
+          "formatVersion": "2",
+          "upsertEnabled": false,
+          "extraProperties": []
+        }
+      }
+    },
+    {
+      "id": "t_dim_customer",
+      "name": "dim_customer",
+      "schema": "sales",
+      "kind": "dimension",
+      "description": "Customers, history tracked with SCD Type 2.",
+      "columns": [
+        {
+          "id": "c_dim_customer__customer_sk",
+          "name": "customer_sk",
+          "logicalType": "bigint",
+          "nullable": false,
+          "description": "Surrogate key for customer versions.",
+          "role": "surrogate_key",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_customer__customer_id",
+          "name": "customer_id",
+          "logicalType": "string",
+          "nullable": false,
+          "description": "Customer id from the CRM.",
+          "role": "natural_key",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_customer__full_name",
+          "name": "full_name",
+          "logicalType": "string",
+          "nullable": true,
+          "description": "Customer full name.",
+          "role": "attribute",
+          "isPII": true
+        },
+        {
+          "id": "c_dim_customer__email",
+          "name": "email",
+          "logicalType": "string",
+          "nullable": true,
+          "description": "Primary email address. Mask outside the restricted role.",
+          "role": "attribute",
+          "isPII": true
+        },
+        {
+          "id": "c_dim_customer__phone",
+          "name": "phone",
+          "logicalType": "string",
+          "nullable": true,
+          "description": "",
+          "role": "attribute",
+          "isPII": true
+        },
+        {
+          "id": "c_dim_customer__city",
+          "name": "city",
+          "logicalType": "string",
+          "nullable": true,
+          "description": "City of the billing address.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_customer__country",
+          "name": "country",
+          "logicalType": "string",
+          "nullable": true,
+          "description": "ISO 3166-1 alpha-2 country code.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_customer__customer_segment",
+          "name": "customer_segment",
+          "logicalType": "string",
+          "nullable": true,
+          "description": "Marketing segment, e.g. Consumer, SMB, Enterprise.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_customer__loyalty_tier",
+          "name": "loyalty_tier",
+          "logicalType": "string",
+          "nullable": true,
+          "description": "Loyalty programme tier (tracked as SCD2).",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_customer__valid_from",
+          "name": "valid_from",
+          "logicalType": "timestamp",
+          "nullable": false,
+          "description": "Start of the validity window for this version of the row.",
+          "role": "scd_meta",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_customer__valid_to",
+          "name": "valid_to",
+          "logicalType": "timestamp",
+          "nullable": true,
+          "description": "End of the validity window (NULL or far-future date for the current version).",
+          "role": "scd_meta",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_customer__is_current",
+          "name": "is_current",
+          "logicalType": "boolean",
+          "nullable": false,
+          "description": "TRUE for the current version of the row.",
+          "role": "scd_meta",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_customer__created_at",
+          "name": "created_at",
+          "logicalType": "timestamp",
+          "nullable": false,
+          "description": "Timestamp the row was inserted by the load process.",
+          "role": "audit",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_customer__updated_at",
+          "name": "updated_at",
+          "logicalType": "timestamp",
+          "nullable": false,
+          "description": "Timestamp the row was last updated by the load process.",
+          "role": "audit",
+          "isPII": false
+        }
+      ],
+      "fact": {
+        "grain": "",
+        "factType": "transaction"
+      },
+      "dimension": {
+        "scdType": 2,
+        "isConformed": true,
+        "isRolePlaying": false,
+        "isJunk": false
+      },
+      "physical": {
+        "snowflake": {
+          "clusterBy": [
+            "c_dim_customer__customer_id"
+          ],
+          "surrogateKeyStrategy": "autoincrement"
+        },
+        "bigquery": {
+          "partitionGranularity": "month",
+          "clusterBy": [
+            "c_dim_customer__customer_id",
+            "c_dim_customer__is_current"
+          ],
+          "partitionColumnId": "c_dim_customer__valid_from"
+        },
+        "dlc": {
+          "partitions": [
+            {
+              "columnId": "c_dim_customer__customer_sk",
+              "transform": "bucket",
+              "param": 8
+            }
+          ],
+          "formatVersion": "2",
+          "upsertEnabled": true,
+          "extraProperties": [
+            {
+              "key": "write.metadata.delete-after-commit.enabled",
+              "value": "true"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "t_dim_product",
+      "name": "dim_product",
+      "schema": "sales",
+      "kind": "dimension",
+      "description": "Products, history tracked with SCD Type 2.",
+      "columns": [
+        {
+          "id": "c_dim_product__product_sk",
+          "name": "product_sk",
+          "logicalType": "bigint",
+          "nullable": false,
+          "description": "Surrogate key for product versions.",
+          "role": "surrogate_key",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_product__product_id",
+          "name": "product_id",
+          "logicalType": "string",
+          "nullable": false,
+          "description": "SKU from the product master.",
+          "role": "natural_key",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_product__product_name",
+          "name": "product_name",
+          "logicalType": "string",
+          "nullable": true,
+          "description": "Product display name.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_product__brand",
+          "name": "brand",
+          "logicalType": "string",
+          "nullable": true,
+          "description": "Brand name.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_product__category",
+          "name": "category",
+          "logicalType": "string",
+          "nullable": true,
+          "description": "Top-level merchandise category.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_product__subcategory",
+          "name": "subcategory",
+          "logicalType": "string",
+          "nullable": true,
+          "description": "Merchandise subcategory.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_product__list_price",
+          "name": "list_price",
+          "logicalType": "decimal",
+          "nullable": true,
+          "description": "Current list price at the time of the version.",
+          "role": "attribute",
+          "isPII": false,
+          "precision": 18,
+          "scale": 2
+        },
+        {
+          "id": "c_dim_product__valid_from",
+          "name": "valid_from",
+          "logicalType": "timestamp",
+          "nullable": false,
+          "description": "Start of the validity window for this version of the row.",
+          "role": "scd_meta",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_product__valid_to",
+          "name": "valid_to",
+          "logicalType": "timestamp",
+          "nullable": true,
+          "description": "End of the validity window (NULL or far-future date for the current version).",
+          "role": "scd_meta",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_product__is_current",
+          "name": "is_current",
+          "logicalType": "boolean",
+          "nullable": false,
+          "description": "TRUE for the current version of the row.",
+          "role": "scd_meta",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_product__created_at",
+          "name": "created_at",
+          "logicalType": "timestamp",
+          "nullable": false,
+          "description": "Timestamp the row was inserted by the load process.",
+          "role": "audit",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_product__updated_at",
+          "name": "updated_at",
+          "logicalType": "timestamp",
+          "nullable": false,
+          "description": "Timestamp the row was last updated by the load process.",
+          "role": "audit",
+          "isPII": false
+        }
+      ],
+      "fact": {
+        "grain": "",
+        "factType": "transaction"
+      },
+      "dimension": {
+        "scdType": 2,
+        "isConformed": true,
+        "isRolePlaying": false,
+        "isJunk": false
+      },
+      "physical": {
+        "snowflake": {
+          "clusterBy": [
+            "c_dim_product__category"
+          ],
+          "surrogateKeyStrategy": "autoincrement"
+        },
+        "bigquery": {
+          "partitionGranularity": "day",
+          "clusterBy": [
+            "c_dim_product__category",
+            "c_dim_product__product_id"
+          ]
+        },
+        "dlc": {
+          "partitions": [
+            {
+              "columnId": "c_dim_product__category",
+              "transform": "identity"
+            }
+          ],
+          "formatVersion": "2",
+          "upsertEnabled": true,
+          "extraProperties": []
+        }
+      }
+    },
+    {
+      "id": "t_dim_store",
+      "name": "dim_store",
+      "schema": "sales",
+      "kind": "dimension",
+      "description": "Physical and online stores (SCD Type 1, overwrite).",
+      "columns": [
+        {
+          "id": "c_dim_store__store_sk",
+          "name": "store_sk",
+          "logicalType": "bigint",
+          "nullable": false,
+          "description": "Surrogate key for store.",
+          "role": "surrogate_key",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_store__store_id",
+          "name": "store_id",
+          "logicalType": "string",
+          "nullable": false,
+          "description": "Store code from the ERP.",
+          "role": "natural_key",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_store__store_name",
+          "name": "store_name",
+          "logicalType": "string",
+          "nullable": true,
+          "description": "Store name.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_store__store_type",
+          "name": "store_type",
+          "logicalType": "string",
+          "nullable": true,
+          "description": "Flagship, mall, outlet or online.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_store__city",
+          "name": "city",
+          "logicalType": "string",
+          "nullable": true,
+          "description": "Store city.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_store__region",
+          "name": "region",
+          "logicalType": "string",
+          "nullable": true,
+          "description": "Sales region.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_store__country",
+          "name": "country",
+          "logicalType": "string",
+          "nullable": true,
+          "description": "ISO 3166-1 alpha-2 country code.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_store__opened_date",
+          "name": "opened_date",
+          "logicalType": "date",
+          "nullable": true,
+          "description": "Date the store opened.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_store__created_at",
+          "name": "created_at",
+          "logicalType": "timestamp",
+          "nullable": false,
+          "description": "Timestamp the row was inserted by the load process.",
+          "role": "audit",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_store__updated_at",
+          "name": "updated_at",
+          "logicalType": "timestamp",
+          "nullable": false,
+          "description": "Timestamp the row was last updated by the load process.",
+          "role": "audit",
+          "isPII": false
+        }
+      ],
+      "fact": {
+        "grain": "",
+        "factType": "transaction"
+      },
+      "dimension": {
+        "scdType": 1,
+        "isConformed": true,
+        "isRolePlaying": false,
+        "isJunk": false
+      },
+      "physical": {
+        "snowflake": {
+          "clusterBy": [
+            "c_dim_store__region"
+          ],
+          "surrogateKeyStrategy": "sequence"
+        },
+        "bigquery": {
+          "partitionGranularity": "day",
+          "clusterBy": [
+            "c_dim_store__country",
+            "c_dim_store__region"
+          ]
+        },
+        "dlc": {
+          "partitions": [
+            {
+              "columnId": "c_dim_store__country",
+              "transform": "identity"
+            }
+          ],
+          "formatVersion": "2",
+          "upsertEnabled": true,
+          "extraProperties": []
+        }
+      }
+    },
+    {
+      "id": "t_dim_promotion",
+      "name": "dim_promotion",
+      "schema": "sales",
+      "kind": "dimension",
+      "description": "Promotions and campaigns (SCD Type 1).",
+      "columns": [
+        {
+          "id": "c_dim_promotion__promotion_sk",
+          "name": "promotion_sk",
+          "logicalType": "bigint",
+          "nullable": false,
+          "description": "Surrogate key for promotion. -1 = no promotion.",
+          "role": "surrogate_key",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_promotion__promotion_id",
+          "name": "promotion_id",
+          "logicalType": "string",
+          "nullable": false,
+          "description": "Promotion code from the campaign tool.",
+          "role": "natural_key",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_promotion__promotion_name",
+          "name": "promotion_name",
+          "logicalType": "string",
+          "nullable": true,
+          "description": "Promotion name.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_promotion__promotion_type",
+          "name": "promotion_type",
+          "logicalType": "string",
+          "nullable": true,
+          "description": "Discount, bundle, coupon, etc.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_promotion__discount_pct",
+          "name": "discount_pct",
+          "logicalType": "decimal",
+          "nullable": true,
+          "description": "Nominal discount percentage.",
+          "role": "attribute",
+          "isPII": false,
+          "precision": 5,
+          "scale": 2
+        },
+        {
+          "id": "c_dim_promotion__start_date",
+          "name": "start_date",
+          "logicalType": "date",
+          "nullable": true,
+          "description": "Promotion start date.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_promotion__end_date",
+          "name": "end_date",
+          "logicalType": "date",
+          "nullable": true,
+          "description": "Promotion end date.",
+          "role": "attribute",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_promotion__created_at",
+          "name": "created_at",
+          "logicalType": "timestamp",
+          "nullable": false,
+          "description": "Timestamp the row was inserted by the load process.",
+          "role": "audit",
+          "isPII": false
+        },
+        {
+          "id": "c_dim_promotion__updated_at",
+          "name": "updated_at",
+          "logicalType": "timestamp",
+          "nullable": false,
+          "description": "Timestamp the row was last updated by the load process.",
+          "role": "audit",
+          "isPII": false
+        }
+      ],
+      "fact": {
+        "grain": "",
+        "factType": "transaction"
+      },
+      "dimension": {
+        "scdType": 1,
+        "isConformed": false,
+        "isRolePlaying": false,
+        "isJunk": false
+      },
+      "physical": {
+        "snowflake": {
+          "clusterBy": [
+            "c_dim_promotion__promotion_type"
+          ],
+          "surrogateKeyStrategy": "autoincrement"
+        },
+        "bigquery": {
+          "partitionGranularity": "day",
+          "clusterBy": [
+            "c_dim_promotion__promotion_type"
+          ]
+        },
+        "dlc": {
+          "partitions": [
+            {
+              "columnId": "c_dim_promotion__start_date",
+              "transform": "years"
+            }
+          ],
+          "formatVersion": "2",
+          "upsertEnabled": true,
+          "extraProperties": []
+        }
+      }
+    }
+  ],
+  "relationships": [
+    {
+      "id": "r_1",
+      "fromTableId": "t_fact_sales",
+      "fromColumnId": "c_fact_sales__order_date_key",
+      "toTableId": "t_dim_date",
+      "toColumnId": "c_dim_date__date_key",
+      "cardinality": "many_to_one",
+      "roleName": "order_date"
+    },
+    {
+      "id": "r_2",
+      "fromTableId": "t_fact_sales",
+      "fromColumnId": "c_fact_sales__ship_date_key",
+      "toTableId": "t_dim_date",
+      "toColumnId": "c_dim_date__date_key",
+      "cardinality": "many_to_one",
+      "roleName": "ship_date"
+    },
+    {
+      "id": "r_3",
+      "fromTableId": "t_fact_sales",
+      "fromColumnId": "c_fact_sales__customer_sk",
+      "toTableId": "t_dim_customer",
+      "toColumnId": "c_dim_customer__customer_sk",
+      "cardinality": "many_to_one",
+      "roleName": ""
+    },
+    {
+      "id": "r_4",
+      "fromTableId": "t_fact_sales",
+      "fromColumnId": "c_fact_sales__product_sk",
+      "toTableId": "t_dim_product",
+      "toColumnId": "c_dim_product__product_sk",
+      "cardinality": "many_to_one",
+      "roleName": ""
+    },
+    {
+      "id": "r_5",
+      "fromTableId": "t_fact_sales",
+      "fromColumnId": "c_fact_sales__store_sk",
+      "toTableId": "t_dim_store",
+      "toColumnId": "c_dim_store__store_sk",
+      "cardinality": "many_to_one",
+      "roleName": ""
+    },
+    {
+      "id": "r_6",
+      "fromTableId": "t_fact_sales",
+      "fromColumnId": "c_fact_sales__promotion_sk",
+      "toTableId": "t_dim_promotion",
+      "toColumnId": "c_dim_promotion__promotion_sk",
+      "cardinality": "many_to_one",
+      "roleName": ""
+    },
+    {
+      "id": "r_7",
+      "fromTableId": "t_fact_inventory_snapshot",
+      "fromColumnId": "c_fact_inventory_snapshot__snapshot_date_key",
+      "toTableId": "t_dim_date",
+      "toColumnId": "c_dim_date__date_key",
+      "cardinality": "many_to_one",
+      "roleName": "snapshot_date"
+    },
+    {
+      "id": "r_8",
+      "fromTableId": "t_fact_inventory_snapshot",
+      "fromColumnId": "c_fact_inventory_snapshot__product_sk",
+      "toTableId": "t_dim_product",
+      "toColumnId": "c_dim_product__product_sk",
+      "cardinality": "many_to_one",
+      "roleName": ""
+    },
+    {
+      "id": "r_9",
+      "fromTableId": "t_fact_inventory_snapshot",
+      "fromColumnId": "c_fact_inventory_snapshot__store_sk",
+      "toTableId": "t_dim_store",
+      "toColumnId": "c_dim_store__store_sk",
+      "cardinality": "many_to_one",
+      "roleName": ""
+    }
+  ],
+  "layout": {
+    "t_dim_customer": {
+      "x": 0,
+      "y": 0
+    },
+    "t_dim_promotion": {
+      "x": 0,
+      "y": 460
+    },
+    "t_fact_sales": {
+      "x": 380,
+      "y": 120
+    },
+    "t_dim_date": {
+      "x": 760,
+      "y": -80
+    },
+    "t_fact_inventory_snapshot": {
+      "x": 1140,
+      "y": 160
+    },
+    "t_dim_product": {
+      "x": 760,
+      "y": 470
+    },
+    "t_dim_store": {
+      "x": 1140,
+      "y": 520
+    }
+  }
+}

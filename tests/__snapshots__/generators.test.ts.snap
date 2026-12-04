@@ -1,0 +1,487 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`DDL generators (sample project snapshots) > BigQuery 1`] = `
+"-- =====================================================================
+-- DW Modeler · BigQuery DDL · project: Retail Sales (sample)
+-- PRIMARY KEY / FOREIGN KEY constraints are NOT ENFORCED in BigQuery;
+-- they are used by the query optimizer and for documentation.
+-- =====================================================================
+
+-- dim_customer (dimension, SCD2)
+CREATE OR REPLACE TABLE \`my-gcp-project.sales.dim_customer\` (
+  customer_sk      INT64 NOT NULL OPTIONS(description="Surrogate key for customer versions."),
+  customer_id      STRING NOT NULL OPTIONS(description="Customer id from the CRM."),
+  full_name        STRING OPTIONS(description="Customer full name."),
+  email            STRING OPTIONS(description="Primary email address. Mask outside the restricted role."),
+  phone            STRING,
+  city             STRING OPTIONS(description="City of the billing address."),
+  country          STRING OPTIONS(description="ISO 3166-1 alpha-2 country code."),
+  customer_segment STRING OPTIONS(description="Marketing segment, e.g. Consumer, SMB, Enterprise."),
+  loyalty_tier     STRING OPTIONS(description="Loyalty programme tier (tracked as SCD2)."),
+  valid_from       DATETIME NOT NULL OPTIONS(description="Start of the validity window for this version of the row."),
+  valid_to         DATETIME OPTIONS(description="End of the validity window (NULL or far-future date for the current version)."),
+  is_current       BOOL NOT NULL OPTIONS(description="TRUE for the current version of the row."),
+  created_at       DATETIME NOT NULL OPTIONS(description="Timestamp the row was inserted by the load process."),
+  updated_at       DATETIME NOT NULL OPTIONS(description="Timestamp the row was last updated by the load process."),
+  PRIMARY KEY (customer_sk) NOT ENFORCED
+)
+PARTITION BY DATETIME_TRUNC(valid_from, MONTH)
+CLUSTER BY customer_id, is_current
+OPTIONS(description="Customers, history tracked with SCD Type 2.");
+
+-- dim_date (dimension, SCD0)
+CREATE OR REPLACE TABLE \`my-gcp-project.sales.dim_date\` (
+  date_key       INT64 NOT NULL OPTIONS(description="Surrogate key in YYYYMMDD format, e.g. 20240131."),
+  full_date      DATE NOT NULL OPTIONS(description="Calendar date."),
+  day_of_week    INT64 NOT NULL OPTIONS(description="ISO day of week, 1 = Monday … 7 = Sunday."),
+  day_name       STRING NOT NULL OPTIONS(description="Day name, e.g. Monday."),
+  day_of_month   INT64 NOT NULL OPTIONS(description="Day of month, 1–31."),
+  week_of_year   INT64 NOT NULL OPTIONS(description="ISO week number, 1–53."),
+  month          INT64 NOT NULL OPTIONS(description="Month number, 1–12."),
+  month_name     STRING NOT NULL OPTIONS(description="Month name, e.g. January."),
+  quarter        INT64 NOT NULL OPTIONS(description="Calendar quarter, 1–4."),
+  year           INT64 NOT NULL OPTIONS(description="Calendar year."),
+  is_weekend     BOOL NOT NULL OPTIONS(description="TRUE on Saturday and Sunday."),
+  is_holiday     BOOL NOT NULL OPTIONS(description="TRUE on public holidays (populate from a holiday calendar)."),
+  fiscal_year    INT64 NOT NULL OPTIONS(description="Fiscal year (configure fiscal calendar start in the load logic)."),
+  fiscal_quarter INT64 NOT NULL OPTIONS(description="Fiscal quarter, 1–4."),
+  PRIMARY KEY (date_key) NOT ENFORCED
+)
+CLUSTER BY year, month
+OPTIONS(description="Standard calendar date dimension, one row per day.");
+
+-- dim_product (dimension, SCD2)
+CREATE OR REPLACE TABLE \`my-gcp-project.sales.dim_product\` (
+  product_sk   INT64 NOT NULL OPTIONS(description="Surrogate key for product versions."),
+  product_id   STRING NOT NULL OPTIONS(description="SKU from the product master."),
+  product_name STRING OPTIONS(description="Product display name."),
+  brand        STRING OPTIONS(description="Brand name."),
+  category     STRING OPTIONS(description="Top-level merchandise category."),
+  subcategory  STRING OPTIONS(description="Merchandise subcategory."),
+  list_price   NUMERIC(18, 2) OPTIONS(description="Current list price at the time of the version."),
+  valid_from   DATETIME NOT NULL OPTIONS(description="Start of the validity window for this version of the row."),
+  valid_to     DATETIME OPTIONS(description="End of the validity window (NULL or far-future date for the current version)."),
+  is_current   BOOL NOT NULL OPTIONS(description="TRUE for the current version of the row."),
+  created_at   DATETIME NOT NULL OPTIONS(description="Timestamp the row was inserted by the load process."),
+  updated_at   DATETIME NOT NULL OPTIONS(description="Timestamp the row was last updated by the load process."),
+  PRIMARY KEY (product_sk) NOT ENFORCED
+)
+CLUSTER BY category, product_id
+OPTIONS(description="Products, history tracked with SCD Type 2.");
+
+-- dim_promotion (dimension, SCD1)
+CREATE OR REPLACE TABLE \`my-gcp-project.sales.dim_promotion\` (
+  promotion_sk   INT64 NOT NULL OPTIONS(description="Surrogate key for promotion. -1 = no promotion."),
+  promotion_id   STRING NOT NULL OPTIONS(description="Promotion code from the campaign tool."),
+  promotion_name STRING OPTIONS(description="Promotion name."),
+  promotion_type STRING OPTIONS(description="Discount, bundle, coupon, etc."),
+  discount_pct   NUMERIC(5, 2) OPTIONS(description="Nominal discount percentage."),
+  start_date     DATE OPTIONS(description="Promotion start date."),
+  end_date       DATE OPTIONS(description="Promotion end date."),
+  created_at     DATETIME NOT NULL OPTIONS(description="Timestamp the row was inserted by the load process."),
+  updated_at     DATETIME NOT NULL OPTIONS(description="Timestamp the row was last updated by the load process."),
+  PRIMARY KEY (promotion_sk) NOT ENFORCED
+)
+CLUSTER BY promotion_type
+OPTIONS(description="Promotions and campaigns (SCD Type 1).");
+
+-- dim_store (dimension, SCD1)
+CREATE OR REPLACE TABLE \`my-gcp-project.sales.dim_store\` (
+  store_sk    INT64 NOT NULL OPTIONS(description="Surrogate key for store."),
+  store_id    STRING NOT NULL OPTIONS(description="Store code from the ERP."),
+  store_name  STRING OPTIONS(description="Store name."),
+  store_type  STRING OPTIONS(description="Flagship, mall, outlet or online."),
+  city        STRING OPTIONS(description="Store city."),
+  region      STRING OPTIONS(description="Sales region."),
+  country     STRING OPTIONS(description="ISO 3166-1 alpha-2 country code."),
+  opened_date DATE OPTIONS(description="Date the store opened."),
+  created_at  DATETIME NOT NULL OPTIONS(description="Timestamp the row was inserted by the load process."),
+  updated_at  DATETIME NOT NULL OPTIONS(description="Timestamp the row was last updated by the load process."),
+  PRIMARY KEY (store_sk) NOT ENFORCED
+)
+CLUSTER BY country, region
+OPTIONS(description="Physical and online stores (SCD Type 1, overwrite).");
+
+-- fact_inventory_snapshot (fact, periodic snapshot)
+-- Grain: One row per product per store per day.
+CREATE OR REPLACE TABLE \`my-gcp-project.sales.fact_inventory_snapshot\` (
+  snapshot_date_key INT64 NOT NULL OPTIONS(description="Snapshot date."),
+  product_sk        INT64 NOT NULL OPTIONS(description="Product."),
+  store_sk          INT64 NOT NULL OPTIONS(description="Store holding the stock."),
+  snapshot_date     DATE NOT NULL OPTIONS(description="Snapshot calendar date (for partitioning)."),
+  on_hand_qty       INT64 NOT NULL OPTIONS(description="Units on hand at end of day. Additive across product/store, not across time (use average or period-end)."),
+  on_order_qty      INT64 NOT NULL OPTIONS(description="Units on open purchase orders at end of day. Not additive across time."),
+  inventory_value   NUMERIC(18, 2) NOT NULL OPTIONS(description="on_hand_qty × unit cost. Not additive across time."),
+  created_at        DATETIME NOT NULL OPTIONS(description="Load timestamp."),
+  FOREIGN KEY (snapshot_date_key) REFERENCES \`my-gcp-project.sales.dim_date\`(date_key) NOT ENFORCED,
+  FOREIGN KEY (product_sk) REFERENCES \`my-gcp-project.sales.dim_product\`(product_sk) NOT ENFORCED,
+  FOREIGN KEY (store_sk) REFERENCES \`my-gcp-project.sales.dim_store\`(store_sk) NOT ENFORCED
+)
+PARTITION BY snapshot_date
+CLUSTER BY store_sk, product_sk
+OPTIONS(description="Daily end-of-day stock levels.");
+
+-- fact_sales (fact, transaction)
+-- Grain: One row per order line.
+CREATE OR REPLACE TABLE \`my-gcp-project.sales.fact_sales\` (
+  sales_line_sk     INT64 NOT NULL OPTIONS(description="Surrogate key for the order line."),
+  order_date_key    INT64 NOT NULL OPTIONS(description="Order date (role-playing dim_date)."),
+  ship_date_key     INT64 NOT NULL OPTIONS(description="Ship date (role-playing dim_date)."),
+  customer_sk       INT64 NOT NULL OPTIONS(description="Customer version at order time."),
+  product_sk        INT64 NOT NULL OPTIONS(description="Product version at order time."),
+  store_sk          INT64 NOT NULL OPTIONS(description="Selling store."),
+  promotion_sk      INT64 NOT NULL OPTIONS(description="Applied promotion (-1 when none)."),
+  order_number      STRING NOT NULL OPTIONS(description="Order number from the POS / web shop."),
+  order_line_number INT64 NOT NULL OPTIONS(description="Line number within the order."),
+  order_ts          DATETIME NOT NULL OPTIONS(description="Order timestamp (store local time)."),
+  quantity          INT64 NOT NULL OPTIONS(description="Units sold."),
+  unit_price        NUMERIC(18, 2) NOT NULL OPTIONS(description="Selling price per unit. Do not sum; derive as net_amount / quantity."),
+  discount_amount   NUMERIC(18, 2) NOT NULL OPTIONS(description="Total discount on the line."),
+  net_amount        NUMERIC(18, 2) NOT NULL OPTIONS(description="Line revenue after discounts, before tax."),
+  created_at        DATETIME NOT NULL OPTIONS(description="Timestamp the row was inserted by the load process."),
+  updated_at        DATETIME NOT NULL OPTIONS(description="Timestamp the row was last updated by the load process."),
+  PRIMARY KEY (sales_line_sk) NOT ENFORCED,
+  FOREIGN KEY (order_date_key) REFERENCES \`my-gcp-project.sales.dim_date\`(date_key) NOT ENFORCED,
+  FOREIGN KEY (ship_date_key) REFERENCES \`my-gcp-project.sales.dim_date\`(date_key) NOT ENFORCED,
+  FOREIGN KEY (customer_sk) REFERENCES \`my-gcp-project.sales.dim_customer\`(customer_sk) NOT ENFORCED,
+  FOREIGN KEY (product_sk) REFERENCES \`my-gcp-project.sales.dim_product\`(product_sk) NOT ENFORCED,
+  FOREIGN KEY (store_sk) REFERENCES \`my-gcp-project.sales.dim_store\`(store_sk) NOT ENFORCED,
+  FOREIGN KEY (promotion_sk) REFERENCES \`my-gcp-project.sales.dim_promotion\`(promotion_sk) NOT ENFORCED
+)
+PARTITION BY DATE(order_ts)
+CLUSTER BY store_sk, product_sk, customer_sk
+OPTIONS(description="Retail sales at order-line level.");
+"
+`;
+
+exports[`DDL generators (sample project snapshots) > DLC Iceberg 1`] = `
+"-- =====================================================================
+-- DW Modeler · Tencent Cloud DLC · project: Retail Sales (sample)
+-- Target: DLC native tables (Apache Iceberg), Spark SQL engine.
+-- Iceberg DDL kept to features available in Iceberg 0.13.x.
+-- Verify TBLPROPERTIES against your team's DLC engine version before use.
+-- Iceberg has no PK/FK constraints: keys are documented in comments.
+-- =====================================================================
+
+-- Table: dim_customer (dimension, SCD2)
+-- PK: customer_sk
+CREATE TABLE IF NOT EXISTS \`DataLakeCatalog\`.\`sales\`.\`dim_customer\` (
+  \`customer_sk\`      bigint NOT NULL COMMENT '[PK] Surrogate key for customer versions.',
+  \`customer_id\`      string NOT NULL COMMENT 'Customer id from the CRM.',
+  \`full_name\`        string COMMENT 'Customer full name.',
+  \`email\`            string COMMENT 'Primary email address. Mask outside the restricted role.',
+  \`phone\`            string,
+  \`city\`             string COMMENT 'City of the billing address.',
+  \`country\`          string COMMENT 'ISO 3166-1 alpha-2 country code.',
+  \`customer_segment\` string COMMENT 'Marketing segment, e.g. Consumer, SMB, Enterprise.',
+  \`loyalty_tier\`     string COMMENT 'Loyalty programme tier (tracked as SCD2).',
+  \`valid_from\`       timestamp NOT NULL COMMENT 'Start of the validity window for this version of the row.',
+  \`valid_to\`         timestamp COMMENT 'End of the validity window (NULL or far-future date for the current version).',
+  \`is_current\`       boolean NOT NULL COMMENT 'TRUE for the current version of the row.',
+  \`created_at\`       timestamp NOT NULL COMMENT 'Timestamp the row was inserted by the load process.',
+  \`updated_at\`       timestamp NOT NULL COMMENT 'Timestamp the row was last updated by the load process.'
+)
+COMMENT 'Customers, history tracked with SCD Type 2.'
+PARTITIONED BY (bucket(8, \`customer_sk\`))
+TBLPROPERTIES (
+  'format-version' = '2',
+  'write.upsert.enabled' = 'true',
+  'write.metadata.delete-after-commit.enabled' = 'true'
+);
+
+-- Table: dim_date (dimension, SCD0)
+-- PK: date_key
+CREATE TABLE IF NOT EXISTS \`DataLakeCatalog\`.\`sales\`.\`dim_date\` (
+  \`date_key\`       int NOT NULL COMMENT '[PK] Surrogate key in YYYYMMDD format, e.g. 20240131.',
+  \`full_date\`      date NOT NULL COMMENT 'Calendar date.',
+  \`day_of_week\`    int NOT NULL COMMENT 'ISO day of week, 1 = Monday … 7 = Sunday.',
+  \`day_name\`       string NOT NULL COMMENT 'Day name, e.g. Monday.',
+  \`day_of_month\`   int NOT NULL COMMENT 'Day of month, 1–31.',
+  \`week_of_year\`   int NOT NULL COMMENT 'ISO week number, 1–53.',
+  \`month\`          int NOT NULL COMMENT 'Month number, 1–12.',
+  \`month_name\`     string NOT NULL COMMENT 'Month name, e.g. January.',
+  \`quarter\`        int NOT NULL COMMENT 'Calendar quarter, 1–4.',
+  \`year\`           int NOT NULL COMMENT 'Calendar year.',
+  \`is_weekend\`     boolean NOT NULL COMMENT 'TRUE on Saturday and Sunday.',
+  \`is_holiday\`     boolean NOT NULL COMMENT 'TRUE on public holidays (populate from a holiday calendar).',
+  \`fiscal_year\`    int NOT NULL COMMENT 'Fiscal year (configure fiscal calendar start in the load logic).',
+  \`fiscal_quarter\` int NOT NULL COMMENT 'Fiscal quarter, 1–4.'
+)
+COMMENT 'Standard calendar date dimension, one row per day.'
+PARTITIONED BY (\`year\`)
+TBLPROPERTIES (
+  'format-version' = '2'
+);
+
+-- Table: dim_product (dimension, SCD2)
+-- PK: product_sk
+CREATE TABLE IF NOT EXISTS \`DataLakeCatalog\`.\`sales\`.\`dim_product\` (
+  \`product_sk\`   bigint NOT NULL COMMENT '[PK] Surrogate key for product versions.',
+  \`product_id\`   string NOT NULL COMMENT 'SKU from the product master.',
+  \`product_name\` string COMMENT 'Product display name.',
+  \`brand\`        string COMMENT 'Brand name.',
+  \`category\`     string COMMENT 'Top-level merchandise category.',
+  \`subcategory\`  string COMMENT 'Merchandise subcategory.',
+  \`list_price\`   decimal(18,2) COMMENT 'Current list price at the time of the version.',
+  \`valid_from\`   timestamp NOT NULL COMMENT 'Start of the validity window for this version of the row.',
+  \`valid_to\`     timestamp COMMENT 'End of the validity window (NULL or far-future date for the current version).',
+  \`is_current\`   boolean NOT NULL COMMENT 'TRUE for the current version of the row.',
+  \`created_at\`   timestamp NOT NULL COMMENT 'Timestamp the row was inserted by the load process.',
+  \`updated_at\`   timestamp NOT NULL COMMENT 'Timestamp the row was last updated by the load process.'
+)
+COMMENT 'Products, history tracked with SCD Type 2.'
+PARTITIONED BY (\`category\`)
+TBLPROPERTIES (
+  'format-version' = '2',
+  'write.upsert.enabled' = 'true'
+);
+
+-- Table: dim_promotion (dimension, SCD1)
+-- PK: promotion_sk
+CREATE TABLE IF NOT EXISTS \`DataLakeCatalog\`.\`sales\`.\`dim_promotion\` (
+  \`promotion_sk\`   bigint NOT NULL COMMENT '[PK] Surrogate key for promotion. -1 = no promotion.',
+  \`promotion_id\`   string NOT NULL COMMENT 'Promotion code from the campaign tool.',
+  \`promotion_name\` string COMMENT 'Promotion name.',
+  \`promotion_type\` string COMMENT 'Discount, bundle, coupon, etc.',
+  \`discount_pct\`   decimal(5,2) COMMENT 'Nominal discount percentage.',
+  \`start_date\`     date COMMENT 'Promotion start date.',
+  \`end_date\`       date COMMENT 'Promotion end date.',
+  \`created_at\`     timestamp NOT NULL COMMENT 'Timestamp the row was inserted by the load process.',
+  \`updated_at\`     timestamp NOT NULL COMMENT 'Timestamp the row was last updated by the load process.'
+)
+COMMENT 'Promotions and campaigns (SCD Type 1).'
+PARTITIONED BY (years(\`start_date\`))
+TBLPROPERTIES (
+  'format-version' = '2',
+  'write.upsert.enabled' = 'true'
+);
+
+-- Table: dim_store (dimension, SCD1)
+-- PK: store_sk
+CREATE TABLE IF NOT EXISTS \`DataLakeCatalog\`.\`sales\`.\`dim_store\` (
+  \`store_sk\`    bigint NOT NULL COMMENT '[PK] Surrogate key for store.',
+  \`store_id\`    string NOT NULL COMMENT 'Store code from the ERP.',
+  \`store_name\`  string COMMENT 'Store name.',
+  \`store_type\`  string COMMENT 'Flagship, mall, outlet or online.',
+  \`city\`        string COMMENT 'Store city.',
+  \`region\`      string COMMENT 'Sales region.',
+  \`country\`     string COMMENT 'ISO 3166-1 alpha-2 country code.',
+  \`opened_date\` date COMMENT 'Date the store opened.',
+  \`created_at\`  timestamp NOT NULL COMMENT 'Timestamp the row was inserted by the load process.',
+  \`updated_at\`  timestamp NOT NULL COMMENT 'Timestamp the row was last updated by the load process.'
+)
+COMMENT 'Physical and online stores (SCD Type 1, overwrite).'
+PARTITIONED BY (\`country\`)
+TBLPROPERTIES (
+  'format-version' = '2',
+  'write.upsert.enabled' = 'true'
+);
+
+-- Table: fact_inventory_snapshot (fact, periodic snapshot)
+-- Grain: One row per product per store per day.
+-- FK: snapshot_date_key -> dim_date.date_key (role: snapshot_date)
+-- FK: product_sk -> dim_product.product_sk
+-- FK: store_sk -> dim_store.store_sk
+CREATE TABLE IF NOT EXISTS \`DataLakeCatalog\`.\`sales\`.\`fact_inventory_snapshot\` (
+  \`snapshot_date_key\` int NOT NULL COMMENT '[FK -> dim_date.date_key] Snapshot date.',
+  \`product_sk\`        bigint NOT NULL COMMENT '[FK -> dim_product.product_sk] Product.',
+  \`store_sk\`          bigint NOT NULL COMMENT '[FK -> dim_store.store_sk] Store holding the stock.',
+  \`snapshot_date\`     date NOT NULL COMMENT 'Snapshot calendar date (for partitioning).',
+  \`on_hand_qty\`       int NOT NULL COMMENT 'Units on hand at end of day. Additive across product/store, not across time (use average or period-end).',
+  \`on_order_qty\`      int NOT NULL COMMENT 'Units on open purchase orders at end of day. Not additive across time.',
+  \`inventory_value\`   decimal(18,2) NOT NULL COMMENT 'on_hand_qty × unit cost. Not additive across time.',
+  \`created_at\`        timestamp NOT NULL COMMENT 'Load timestamp.'
+)
+COMMENT 'Daily end-of-day stock levels.'
+PARTITIONED BY (months(\`snapshot_date\`), bucket(8, \`product_sk\`))
+TBLPROPERTIES (
+  'format-version' = '2'
+);
+
+-- Table: fact_sales (fact, transaction)
+-- Grain: One row per order line.
+-- PK: sales_line_sk
+-- FK: order_date_key -> dim_date.date_key (role: order_date)
+-- FK: ship_date_key -> dim_date.date_key (role: ship_date)
+-- FK: customer_sk -> dim_customer.customer_sk
+-- FK: product_sk -> dim_product.product_sk
+-- FK: store_sk -> dim_store.store_sk
+-- FK: promotion_sk -> dim_promotion.promotion_sk
+CREATE TABLE IF NOT EXISTS \`DataLakeCatalog\`.\`sales\`.\`fact_sales\` (
+  \`sales_line_sk\`     bigint NOT NULL COMMENT '[PK] Surrogate key for the order line.',
+  \`order_date_key\`    int NOT NULL COMMENT '[FK -> dim_date.date_key] Order date (role-playing dim_date).',
+  \`ship_date_key\`     int NOT NULL COMMENT '[FK -> dim_date.date_key] Ship date (role-playing dim_date).',
+  \`customer_sk\`       bigint NOT NULL COMMENT '[FK -> dim_customer.customer_sk] Customer version at order time.',
+  \`product_sk\`        bigint NOT NULL COMMENT '[FK -> dim_product.product_sk] Product version at order time.',
+  \`store_sk\`          bigint NOT NULL COMMENT '[FK -> dim_store.store_sk] Selling store.',
+  \`promotion_sk\`      bigint NOT NULL COMMENT '[FK -> dim_promotion.promotion_sk] Applied promotion (-1 when none).',
+  \`order_number\`      string NOT NULL COMMENT 'Order number from the POS / web shop.',
+  \`order_line_number\` int NOT NULL COMMENT 'Line number within the order.',
+  \`order_ts\`          timestamp NOT NULL COMMENT 'Order timestamp (store local time).',
+  \`quantity\`          int NOT NULL COMMENT 'Units sold.',
+  \`unit_price\`        decimal(18,2) NOT NULL COMMENT 'Selling price per unit. Do not sum; derive as net_amount / quantity.',
+  \`discount_amount\`   decimal(18,2) NOT NULL COMMENT 'Total discount on the line.',
+  \`net_amount\`        decimal(18,2) NOT NULL COMMENT 'Line revenue after discounts, before tax.',
+  \`created_at\`        timestamp NOT NULL COMMENT 'Timestamp the row was inserted by the load process.',
+  \`updated_at\`        timestamp NOT NULL COMMENT 'Timestamp the row was last updated by the load process.'
+)
+COMMENT 'Retail sales at order-line level.'
+PARTITIONED BY (days(\`order_ts\`), bucket(16, \`store_sk\`))
+TBLPROPERTIES (
+  'format-version' = '2'
+);
+"
+`;
+
+exports[`DDL generators (sample project snapshots) > Snowflake 1`] = `
+"-- =====================================================================
+-- DW Modeler · Snowflake DDL · project: Retail Sales (sample)
+-- NOTE: PRIMARY KEY / FOREIGN KEY constraints are informational only in
+--       Snowflake (not enforced). They document the model and help BI tools.
+-- =====================================================================
+
+-- dim_customer (dimension, SCD2)
+CREATE OR REPLACE TABLE sales.dim_customer (
+    customer_sk      NUMBER(38,0) COMMENT 'Surrogate key for customer versions.' AUTOINCREMENT START 1 INCREMENT 1 NOT NULL,
+    customer_id      VARCHAR COMMENT 'Customer id from the CRM.' NOT NULL,
+    full_name        VARCHAR COMMENT 'Customer full name.',
+    email            VARCHAR COMMENT 'Primary email address. Mask outside the restricted role.',
+    phone            VARCHAR,
+    city             VARCHAR COMMENT 'City of the billing address.',
+    country          VARCHAR COMMENT 'ISO 3166-1 alpha-2 country code.',
+    customer_segment VARCHAR COMMENT 'Marketing segment, e.g. Consumer, SMB, Enterprise.',
+    loyalty_tier     VARCHAR COMMENT 'Loyalty programme tier (tracked as SCD2).',
+    valid_from       TIMESTAMP_NTZ COMMENT 'Start of the validity window for this version of the row.' NOT NULL,
+    valid_to         TIMESTAMP_NTZ COMMENT 'End of the validity window (NULL or far-future date for the current version).',
+    is_current       BOOLEAN COMMENT 'TRUE for the current version of the row.' NOT NULL,
+    created_at       TIMESTAMP_NTZ COMMENT 'Timestamp the row was inserted by the load process.' NOT NULL,
+    updated_at       TIMESTAMP_NTZ COMMENT 'Timestamp the row was last updated by the load process.' NOT NULL,
+    CONSTRAINT pk_dim_customer PRIMARY KEY (customer_sk)
+)
+CLUSTER BY (customer_id)
+COMMENT = 'Customers, history tracked with SCD Type 2.';
+
+-- dim_date (dimension, SCD0)
+CREATE OR REPLACE TABLE sales.dim_date (
+    date_key       NUMBER(38,0) COMMENT 'Surrogate key in YYYYMMDD format, e.g. 20240131.' NOT NULL,
+    full_date      DATE COMMENT 'Calendar date.' NOT NULL,
+    day_of_week    NUMBER(38,0) COMMENT 'ISO day of week, 1 = Monday … 7 = Sunday.' NOT NULL,
+    day_name       VARCHAR COMMENT 'Day name, e.g. Monday.' NOT NULL,
+    day_of_month   NUMBER(38,0) COMMENT 'Day of month, 1–31.' NOT NULL,
+    week_of_year   NUMBER(38,0) COMMENT 'ISO week number, 1–53.' NOT NULL,
+    month          NUMBER(38,0) COMMENT 'Month number, 1–12.' NOT NULL,
+    month_name     VARCHAR COMMENT 'Month name, e.g. January.' NOT NULL,
+    quarter        NUMBER(38,0) COMMENT 'Calendar quarter, 1–4.' NOT NULL,
+    year           NUMBER(38,0) COMMENT 'Calendar year.' NOT NULL,
+    is_weekend     BOOLEAN COMMENT 'TRUE on Saturday and Sunday.' NOT NULL,
+    is_holiday     BOOLEAN COMMENT 'TRUE on public holidays (populate from a holiday calendar).' NOT NULL,
+    fiscal_year    NUMBER(38,0) COMMENT 'Fiscal year (configure fiscal calendar start in the load logic).' NOT NULL,
+    fiscal_quarter NUMBER(38,0) COMMENT 'Fiscal quarter, 1–4.' NOT NULL,
+    CONSTRAINT pk_dim_date PRIMARY KEY (date_key)
+)
+CLUSTER BY (year)
+COMMENT = 'Standard calendar date dimension, one row per day.';
+
+-- dim_product (dimension, SCD2)
+CREATE OR REPLACE TABLE sales.dim_product (
+    product_sk   NUMBER(38,0) COMMENT 'Surrogate key for product versions.' AUTOINCREMENT START 1 INCREMENT 1 NOT NULL,
+    product_id   VARCHAR COMMENT 'SKU from the product master.' NOT NULL,
+    product_name VARCHAR COMMENT 'Product display name.',
+    brand        VARCHAR COMMENT 'Brand name.',
+    category     VARCHAR COMMENT 'Top-level merchandise category.',
+    subcategory  VARCHAR COMMENT 'Merchandise subcategory.',
+    list_price   NUMBER(18,2) COMMENT 'Current list price at the time of the version.',
+    valid_from   TIMESTAMP_NTZ COMMENT 'Start of the validity window for this version of the row.' NOT NULL,
+    valid_to     TIMESTAMP_NTZ COMMENT 'End of the validity window (NULL or far-future date for the current version).',
+    is_current   BOOLEAN COMMENT 'TRUE for the current version of the row.' NOT NULL,
+    created_at   TIMESTAMP_NTZ COMMENT 'Timestamp the row was inserted by the load process.' NOT NULL,
+    updated_at   TIMESTAMP_NTZ COMMENT 'Timestamp the row was last updated by the load process.' NOT NULL,
+    CONSTRAINT pk_dim_product PRIMARY KEY (product_sk)
+)
+CLUSTER BY (category)
+COMMENT = 'Products, history tracked with SCD Type 2.';
+
+-- dim_promotion (dimension, SCD1)
+CREATE OR REPLACE TABLE sales.dim_promotion (
+    promotion_sk   NUMBER(38,0) COMMENT 'Surrogate key for promotion. -1 = no promotion.' AUTOINCREMENT START 1 INCREMENT 1 NOT NULL,
+    promotion_id   VARCHAR COMMENT 'Promotion code from the campaign tool.' NOT NULL,
+    promotion_name VARCHAR COMMENT 'Promotion name.',
+    promotion_type VARCHAR COMMENT 'Discount, bundle, coupon, etc.',
+    discount_pct   NUMBER(5,2) COMMENT 'Nominal discount percentage.',
+    start_date     DATE COMMENT 'Promotion start date.',
+    end_date       DATE COMMENT 'Promotion end date.',
+    created_at     TIMESTAMP_NTZ COMMENT 'Timestamp the row was inserted by the load process.' NOT NULL,
+    updated_at     TIMESTAMP_NTZ COMMENT 'Timestamp the row was last updated by the load process.' NOT NULL,
+    CONSTRAINT pk_dim_promotion PRIMARY KEY (promotion_sk)
+)
+CLUSTER BY (promotion_type)
+COMMENT = 'Promotions and campaigns (SCD Type 1).';
+
+-- dim_store (dimension, SCD1)
+CREATE SEQUENCE IF NOT EXISTS sales.seq_dim_store_store_sk START = 1 INCREMENT = 1;
+CREATE OR REPLACE TABLE sales.dim_store (
+    store_sk    NUMBER(38,0) COMMENT 'Surrogate key for store.' DEFAULT sales.seq_dim_store_store_sk.NEXTVAL NOT NULL,
+    store_id    VARCHAR COMMENT 'Store code from the ERP.' NOT NULL,
+    store_name  VARCHAR COMMENT 'Store name.',
+    store_type  VARCHAR COMMENT 'Flagship, mall, outlet or online.',
+    city        VARCHAR COMMENT 'Store city.',
+    region      VARCHAR COMMENT 'Sales region.',
+    country     VARCHAR COMMENT 'ISO 3166-1 alpha-2 country code.',
+    opened_date DATE COMMENT 'Date the store opened.',
+    created_at  TIMESTAMP_NTZ COMMENT 'Timestamp the row was inserted by the load process.' NOT NULL,
+    updated_at  TIMESTAMP_NTZ COMMENT 'Timestamp the row was last updated by the load process.' NOT NULL,
+    CONSTRAINT pk_dim_store PRIMARY KEY (store_sk)
+)
+CLUSTER BY (region)
+COMMENT = 'Physical and online stores (SCD Type 1, overwrite).';
+
+-- fact_inventory_snapshot (fact, periodic snapshot)
+-- Grain: One row per product per store per day.
+CREATE OR REPLACE TABLE sales.fact_inventory_snapshot (
+    snapshot_date_key NUMBER(38,0) COMMENT 'Snapshot date.' NOT NULL,
+    product_sk        NUMBER(38,0) COMMENT 'Product.' NOT NULL,
+    store_sk          NUMBER(38,0) COMMENT 'Store holding the stock.' NOT NULL,
+    snapshot_date     DATE COMMENT 'Snapshot calendar date (for partitioning).' NOT NULL,
+    on_hand_qty       NUMBER(38,0) COMMENT 'Units on hand at end of day. Additive across product/store, not across time (use average or period-end).' NOT NULL,
+    on_order_qty      NUMBER(38,0) COMMENT 'Units on open purchase orders at end of day. Not additive across time.' NOT NULL,
+    inventory_value   NUMBER(18,2) COMMENT 'on_hand_qty × unit cost. Not additive across time.' NOT NULL,
+    created_at        TIMESTAMP_NTZ COMMENT 'Load timestamp.' NOT NULL,
+    CONSTRAINT fk_fact_inventory_snapshot_snapshot_date_key FOREIGN KEY (snapshot_date_key) REFERENCES sales.dim_date (date_key),
+    CONSTRAINT fk_fact_inventory_snapshot_product_sk FOREIGN KEY (product_sk) REFERENCES sales.dim_product (product_sk),
+    CONSTRAINT fk_fact_inventory_snapshot_store_sk FOREIGN KEY (store_sk) REFERENCES sales.dim_store (store_sk)
+)
+CLUSTER BY (snapshot_date_key, store_sk)
+COMMENT = 'Daily end-of-day stock levels.';
+
+-- fact_sales (fact, transaction)
+-- Grain: One row per order line.
+CREATE SEQUENCE IF NOT EXISTS sales.seq_fact_sales_sales_line_sk START = 1 INCREMENT = 1;
+CREATE OR REPLACE TABLE sales.fact_sales (
+    sales_line_sk     NUMBER(38,0) COMMENT 'Surrogate key for the order line.' DEFAULT sales.seq_fact_sales_sales_line_sk.NEXTVAL NOT NULL,
+    order_date_key    NUMBER(38,0) COMMENT 'Order date (role-playing dim_date).' NOT NULL,
+    ship_date_key     NUMBER(38,0) COMMENT 'Ship date (role-playing dim_date).' NOT NULL,
+    customer_sk       NUMBER(38,0) COMMENT 'Customer version at order time.' NOT NULL,
+    product_sk        NUMBER(38,0) COMMENT 'Product version at order time.' NOT NULL,
+    store_sk          NUMBER(38,0) COMMENT 'Selling store.' NOT NULL,
+    promotion_sk      NUMBER(38,0) COMMENT 'Applied promotion (-1 when none).' NOT NULL,
+    order_number      VARCHAR COMMENT 'Order number from the POS / web shop.' NOT NULL,
+    order_line_number NUMBER(38,0) COMMENT 'Line number within the order.' NOT NULL,
+    order_ts          TIMESTAMP_NTZ COMMENT 'Order timestamp (store local time).' NOT NULL,
+    quantity          NUMBER(38,0) COMMENT 'Units sold.' NOT NULL,
+    unit_price        NUMBER(18,2) COMMENT 'Selling price per unit. Do not sum; derive as net_amount / quantity.' NOT NULL,
+    discount_amount   NUMBER(18,2) COMMENT 'Total discount on the line.' NOT NULL,
+    net_amount        NUMBER(18,2) COMMENT 'Line revenue after discounts, before tax.' NOT NULL,
+    created_at        TIMESTAMP_NTZ COMMENT 'Timestamp the row was inserted by the load process.' NOT NULL,
+    updated_at        TIMESTAMP_NTZ COMMENT 'Timestamp the row was last updated by the load process.' NOT NULL,
+    CONSTRAINT pk_fact_sales PRIMARY KEY (sales_line_sk),
+    CONSTRAINT fk_fact_sales_order_date_key FOREIGN KEY (order_date_key) REFERENCES sales.dim_date (date_key),
+    CONSTRAINT fk_fact_sales_ship_date_key FOREIGN KEY (ship_date_key) REFERENCES sales.dim_date (date_key),
+    CONSTRAINT fk_fact_sales_customer_sk FOREIGN KEY (customer_sk) REFERENCES sales.dim_customer (customer_sk),
+    CONSTRAINT fk_fact_sales_product_sk FOREIGN KEY (product_sk) REFERENCES sales.dim_product (product_sk),
+    CONSTRAINT fk_fact_sales_store_sk FOREIGN KEY (store_sk) REFERENCES sales.dim_store (store_sk),
+    CONSTRAINT fk_fact_sales_promotion_sk FOREIGN KEY (promotion_sk) REFERENCES sales.dim_promotion (promotion_sk)
+)
+CLUSTER BY (order_date_key, store_sk)
+COMMENT = 'Retail sales at order-line level.';
+"
+`;
