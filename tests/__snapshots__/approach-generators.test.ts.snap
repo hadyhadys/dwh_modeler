@@ -1,0 +1,197 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Data Vault DDL > Snowflake matches snapshot 1`] = `
+"-- =====================================================================
+-- DW Modeler · Snowflake DDL · project: Vault
+-- NOTE: PRIMARY KEY / FOREIGN KEY constraints are informational only in
+--       Snowflake (not enforced). They document the model and help BI tools.
+-- =====================================================================
+
+-- hub_customer (hub)
+CREATE OR REPLACE TABLE raw_vault.hub_customer (
+    customer_hk   VARCHAR COMMENT 'Hash of the business key(s) of customer.' NOT NULL,
+    customer_id   VARCHAR COMMENT 'Business key of customer from the source system.' NOT NULL,
+    load_date     TIMESTAMP_NTZ COMMENT 'When the row was loaded into the vault.' NOT NULL,
+    record_source VARCHAR COMMENT 'Source system the row was loaded from.' NOT NULL,
+    CONSTRAINT pk_hub_customer PRIMARY KEY (customer_hk)
+)
+COMMENT = 'Unique list of customer business keys.';
+
+-- hub_product (hub)
+CREATE OR REPLACE TABLE raw_vault.hub_product (
+    product_hk    VARCHAR COMMENT 'Hash of the business key(s) of product.' NOT NULL,
+    product_id    VARCHAR COMMENT 'Business key of product from the source system.' NOT NULL,
+    load_date     TIMESTAMP_NTZ COMMENT 'When the row was loaded into the vault.' NOT NULL,
+    record_source VARCHAR COMMENT 'Source system the row was loaded from.' NOT NULL,
+    CONSTRAINT pk_hub_product PRIMARY KEY (product_hk)
+)
+COMMENT = 'Unique list of product business keys.';
+
+-- link_customer_product (link)
+CREATE OR REPLACE TABLE raw_vault.link_customer_product (
+    customer_product_hk VARCHAR COMMENT 'Hash of the business key(s) of customer_product.' NOT NULL,
+    customer_hk         VARCHAR COMMENT 'FK → hub_customer.customer_hk' NOT NULL,
+    product_hk          VARCHAR COMMENT 'FK → hub_product.product_hk' NOT NULL,
+    load_date           TIMESTAMP_NTZ COMMENT 'When the row was loaded into the vault.' NOT NULL,
+    record_source       VARCHAR COMMENT 'Source system the row was loaded from.' NOT NULL,
+    CONSTRAINT pk_link_customer_product PRIMARY KEY (customer_product_hk),
+    CONSTRAINT fk_link_customer_product_customer_hk FOREIGN KEY (customer_hk) REFERENCES raw_vault.hub_customer (customer_hk),
+    CONSTRAINT fk_link_customer_product_product_hk FOREIGN KEY (product_hk) REFERENCES raw_vault.hub_product (product_hk)
+)
+COMMENT = 'Relationship between hub_customer, hub_product.';
+
+-- sat_customer_details (satellite)
+CREATE OR REPLACE TABLE raw_vault.sat_customer_details (
+    customer_hk   VARCHAR COMMENT 'FK → hub_customer.customer_hk' NOT NULL,
+    load_date     TIMESTAMP_NTZ COMMENT 'When the row was loaded into the vault.' NOT NULL,
+    hashdiff      VARCHAR COMMENT 'Hash of all descriptive attributes, used to detect changes.' NOT NULL,
+    record_source VARCHAR COMMENT 'Source system the row was loaded from.' NOT NULL,
+    customer_name VARCHAR,
+    CONSTRAINT pk_sat_customer_details PRIMARY KEY (customer_hk, load_date),
+    CONSTRAINT fk_sat_customer_details_customer_hk FOREIGN KEY (customer_hk) REFERENCES raw_vault.hub_customer (customer_hk)
+)
+COMMENT = 'Descriptive attributes of customer, with history.';
+
+-- sat_product_details (satellite)
+CREATE OR REPLACE TABLE raw_vault.sat_product_details (
+    product_hk    VARCHAR COMMENT 'FK → hub_product.product_hk' NOT NULL,
+    load_date     TIMESTAMP_NTZ COMMENT 'When the row was loaded into the vault.' NOT NULL,
+    hashdiff      VARCHAR COMMENT 'Hash of all descriptive attributes, used to detect changes.' NOT NULL,
+    record_source VARCHAR COMMENT 'Source system the row was loaded from.' NOT NULL,
+    product_name  VARCHAR,
+    CONSTRAINT pk_sat_product_details PRIMARY KEY (product_hk, load_date),
+    CONSTRAINT fk_sat_product_details_product_hk FOREIGN KEY (product_hk) REFERENCES raw_vault.hub_product (product_hk)
+)
+COMMENT = 'Descriptive attributes of product, with history.';
+"
+`;
+
+exports[`MySQL generator > matches snapshot 1`] = `
+"-- =====================================================================
+-- DW Modeler · MySQL 8 DDL (InnoDB) · project: Shop
+-- Each schema is created as a MySQL database. Foreign keys are added
+-- after all tables. TIMESTAMP columns are limited to 1970-2038.
+-- =====================================================================
+
+CREATE DATABASE IF NOT EXISTS app;
+
+-- ref_order_status (reference)
+CREATE TABLE IF NOT EXISTS app.ref_order_status (
+    order_status_id INT NOT NULL AUTO_INCREMENT,
+    status_code     VARCHAR(255) NOT NULL,
+    label           VARCHAR(255),
+    PRIMARY KEY (order_status_id),
+    UNIQUE KEY uq_ref_order_status_status_code (status_code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- customer (entity)
+CREATE TABLE IF NOT EXISTS app.customer (
+    customer_id   BIGINT NOT NULL AUTO_INCREMENT COMMENT 'Primary key of customer.',
+    customer_name VARCHAR(255) NOT NULL,
+    email         VARCHAR(255) NOT NULL COMMENT 'Login e-mail, unique.',
+    created_at    DATETIME(6) NOT NULL COMMENT 'Timestamp the row was inserted by the load process.',
+    updated_at    DATETIME(6) NOT NULL COMMENT 'Timestamp the row was last updated by the load process.',
+    PRIMARY KEY (customer_id),
+    UNIQUE KEY uq_customer_email (email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='People who place orders (incl. ''guest'' checkouts).';
+
+-- order (entity)
+CREATE TABLE IF NOT EXISTS app.\`order\` (
+    order_id        BIGINT NOT NULL AUTO_INCREMENT COMMENT 'Primary key of order.',
+    customer_id     BIGINT NOT NULL COMMENT 'FK → customer.customer_id',
+    order_status_id INT NOT NULL COMMENT 'FK → ref_order_status.order_status_id',
+    order_name      VARCHAR(255) NOT NULL,
+    created_at      DATETIME(6) NOT NULL COMMENT 'Timestamp the row was inserted by the load process.',
+    updated_at      DATETIME(6) NOT NULL COMMENT 'Timestamp the row was last updated by the load process.',
+    PRIMARY KEY (order_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- order_line (entity)
+CREATE TABLE IF NOT EXISTS app.order_line (
+    order_line_id   BIGINT NOT NULL AUTO_INCREMENT COMMENT 'Primary key of order_line.',
+    order_id        BIGINT NOT NULL COMMENT 'FK → order.order_id',
+    order_line_name VARCHAR(255) NOT NULL,
+    created_at      DATETIME(6) NOT NULL COMMENT 'Timestamp the row was inserted by the load process.',
+    updated_at      DATETIME(6) NOT NULL COMMENT 'Timestamp the row was last updated by the load process.',
+    amount          DECIMAL(12,2) NOT NULL,
+    PRIMARY KEY (order_line_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Foreign keys
+ALTER TABLE app.\`order\` ADD CONSTRAINT fk_order_customer_id FOREIGN KEY (customer_id) REFERENCES app.customer (customer_id);
+ALTER TABLE app.\`order\` ADD CONSTRAINT fk_order_order_status_id FOREIGN KEY (order_status_id) REFERENCES app.ref_order_status (order_status_id);
+ALTER TABLE app.order_line ADD CONSTRAINT fk_order_line_order_id FOREIGN KEY (order_id) REFERENCES app.\`order\` (order_id);
+"
+`;
+
+exports[`PostgreSQL generator > matches snapshot 1`] = `
+"-- =====================================================================
+-- DW Modeler · PostgreSQL DDL · project: Shop
+-- Constraints are enforced. Foreign keys are added after all tables.
+-- =====================================================================
+
+-- ref_order_status (reference)
+CREATE TABLE IF NOT EXISTS public.ref_order_status (
+    order_status_id INTEGER GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    status_code     TEXT NOT NULL,
+    label           TEXT,
+    CONSTRAINT pk_ref_order_status PRIMARY KEY (order_status_id),
+    CONSTRAINT uq_ref_order_status_status_code UNIQUE (status_code)
+);
+
+-- customer (entity)
+CREATE TABLE IF NOT EXISTS public.customer (
+    customer_id   BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    customer_name TEXT NOT NULL,
+    email         TEXT NOT NULL,
+    created_at    TIMESTAMP NOT NULL,
+    updated_at    TIMESTAMP NOT NULL,
+    CONSTRAINT pk_customer PRIMARY KEY (customer_id),
+    CONSTRAINT uq_customer_email UNIQUE (email)
+);
+COMMENT ON TABLE public.customer IS 'People who place orders (incl. ''guest'' checkouts).';
+COMMENT ON COLUMN public.customer.customer_id IS 'Primary key of customer.';
+COMMENT ON COLUMN public.customer.email IS 'Login e-mail, unique.';
+COMMENT ON COLUMN public.customer.created_at IS 'Timestamp the row was inserted by the load process.';
+COMMENT ON COLUMN public.customer.updated_at IS 'Timestamp the row was last updated by the load process.';
+
+-- order (entity)
+CREATE TABLE IF NOT EXISTS public."order" (
+    order_id        BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    customer_id     BIGINT NOT NULL,
+    order_status_id INTEGER NOT NULL,
+    order_name      TEXT NOT NULL,
+    created_at      TIMESTAMP NOT NULL,
+    updated_at      TIMESTAMP NOT NULL,
+    CONSTRAINT pk_order PRIMARY KEY (order_id)
+);
+COMMENT ON COLUMN public."order".order_id IS 'Primary key of order.';
+COMMENT ON COLUMN public."order".customer_id IS 'FK → customer.customer_id';
+COMMENT ON COLUMN public."order".order_status_id IS 'FK → ref_order_status.order_status_id';
+COMMENT ON COLUMN public."order".created_at IS 'Timestamp the row was inserted by the load process.';
+COMMENT ON COLUMN public."order".updated_at IS 'Timestamp the row was last updated by the load process.';
+
+-- order_line (entity)
+CREATE TABLE IF NOT EXISTS public.order_line (
+    order_line_id   BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    order_id        BIGINT NOT NULL,
+    order_line_name TEXT NOT NULL,
+    created_at      TIMESTAMP NOT NULL,
+    updated_at      TIMESTAMP NOT NULL,
+    amount          NUMERIC(12,2) NOT NULL,
+    CONSTRAINT pk_order_line PRIMARY KEY (order_line_id)
+);
+COMMENT ON COLUMN public.order_line.order_line_id IS 'Primary key of order_line.';
+COMMENT ON COLUMN public.order_line.order_id IS 'FK → order.order_id';
+COMMENT ON COLUMN public.order_line.created_at IS 'Timestamp the row was inserted by the load process.';
+COMMENT ON COLUMN public.order_line.updated_at IS 'Timestamp the row was last updated by the load process.';
+
+-- Foreign keys (and their indexes)
+ALTER TABLE public."order" ADD CONSTRAINT fk_order_customer_id FOREIGN KEY (customer_id) REFERENCES public.customer (customer_id);
+CREATE INDEX IF NOT EXISTS ix_order_customer_id ON public."order" (customer_id);
+ALTER TABLE public."order" ADD CONSTRAINT fk_order_order_status_id FOREIGN KEY (order_status_id) REFERENCES public.ref_order_status (order_status_id);
+CREATE INDEX IF NOT EXISTS ix_order_order_status_id ON public."order" (order_status_id);
+ALTER TABLE public.order_line ADD CONSTRAINT fk_order_line_order_id FOREIGN KEY (order_id) REFERENCES public."order" (order_id);
+CREATE INDEX IF NOT EXISTS ix_order_line_order_id ON public.order_line (order_id);
+"
+`;

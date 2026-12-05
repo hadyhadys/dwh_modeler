@@ -5,7 +5,9 @@
 import type {
   Column,
   ColumnRole,
+  Dialect,
   LogicalType,
+  ModelingApproach,
   NamingConvention,
   PhysicalOptions,
   Project,
@@ -14,8 +16,10 @@ import type {
   Relationship,
   Table,
   TableKind,
+  Workload,
 } from './types.ts';
 import { SCHEMA_VERSION } from './types.ts';
+import { defaultSchemaFor } from './approaches.ts';
 
 let fallbackCounter = 0;
 
@@ -32,14 +36,31 @@ export const DEFAULT_NAMING: NamingConvention = {
   dimensionPrefix: 'dim_',
   bridgePrefix: 'bridge_',
   stagingPrefix: 'stg_',
+  hubPrefix: 'hub_',
+  linkPrefix: 'link_',
+  satellitePrefix: 'sat_',
+  pitPrefix: 'pit_',
+  referencePrefix: 'ref_',
+  entityPrefix: '',
+  widePrefix: 'obt_',
   enforceSnakeCase: true,
 };
 
-export function defaultSettings(): ProjectSettings {
+export interface ProjectSetup {
+  workload: Workload;
+  modelingApproach: ModelingApproach;
+  dialect: Dialect;
+}
+
+export const DEFAULT_SETUP: ProjectSetup = { workload: 'olap', modelingApproach: 'kimball', dialect: 'snowflake' };
+
+export function defaultSettings(setup: ProjectSetup = DEFAULT_SETUP): ProjectSettings {
   return {
+    workload: setup.workload,
+    modelingApproach: setup.modelingApproach,
     namingConvention: { ...DEFAULT_NAMING },
-    defaultDialect: 'snowflake',
-    defaultSchema: 'analytics',
+    defaultDialect: setup.dialect,
+    defaultSchema: defaultSchemaFor(setup.modelingApproach, setup.dialect),
     dlcUsingIceberg: false,
     dlcEmitNotNull: true,
   };
@@ -50,10 +71,12 @@ export function defaultPhysical(): PhysicalOptions {
     snowflake: { clusterBy: [], surrogateKeyStrategy: 'none' },
     bigquery: { partitionGranularity: 'day', clusterBy: [] },
     dlc: { partitions: [], formatVersion: '2', upsertEnabled: false, extraProperties: [] },
+    postgres: { identity: true },
+    mysql: { autoIncrement: true },
   };
 }
 
-export function createProject(name: string, now = new Date().toISOString()): Project {
+export function createProject(name: string, now = new Date().toISOString(), setup: ProjectSetup = DEFAULT_SETUP): Project {
   return {
     schemaVersion: SCHEMA_VERSION,
     id: newId('prj'),
@@ -61,7 +84,7 @@ export function createProject(name: string, now = new Date().toISOString()): Pro
     description: '',
     createdAt: now,
     updatedAt: now,
-    settings: defaultSettings(),
+    settings: defaultSettings(setup),
     tables: [],
     relationships: [],
     layout: {},
@@ -76,6 +99,9 @@ export function summarize(p: Project): ProjectSummary {
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
     tableCount: p.tables.length,
+    workload: p.settings.workload,
+    modelingApproach: p.settings.modelingApproach,
+    defaultDialect: p.settings.defaultDialect,
   };
 }
 
@@ -91,13 +117,16 @@ export interface ColumnInit {
   isPII?: boolean;
 }
 
+/** Roles whose columns default to NOT NULL. */
+const REQUIRED_ROLES = new Set<ColumnRole>(['surrogate_key', 'natural_key', 'hash_key', 'business_key', 'hashdiff', 'load_date', 'record_source']);
+
 export function makeColumn(init: ColumnInit): Column {
   const role = init.role ?? 'attribute';
   const col: Column = {
     id: newId('col'),
     name: init.name,
     logicalType: init.logicalType ?? 'string',
-    nullable: init.nullable ?? !(role === 'surrogate_key' || role === 'natural_key'),
+    nullable: init.nullable ?? !REQUIRED_ROLES.has(role),
     description: init.description ?? '',
     role,
     isPII: init.isPII ?? false,
@@ -134,7 +163,37 @@ export function prefixFor(kind: TableKind, conv: NamingConvention): string {
       return conv.bridgePrefix;
     case 'staging':
       return conv.stagingPrefix;
+    case 'hub':
+      return conv.hubPrefix;
+    case 'link':
+      return conv.linkPrefix;
+    case 'satellite':
+      return conv.satellitePrefix;
+    case 'pit':
+      return conv.pitPrefix;
+    case 'reference':
+      return conv.referencePrefix;
+    case 'entity':
+      return conv.entityPrefix;
+    case 'wide':
+      return conv.widePrefix;
   }
+}
+
+function allPrefixes(conv: NamingConvention): string[] {
+  return [
+    conv.factPrefix,
+    conv.dimensionPrefix,
+    conv.bridgePrefix,
+    conv.stagingPrefix,
+    conv.hubPrefix,
+    conv.linkPrefix,
+    conv.satellitePrefix,
+    conv.pitPrefix,
+    conv.referencePrefix,
+    conv.entityPrefix,
+    conv.widePrefix,
+  ];
 }
 
 const SNAKE_RE = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
@@ -158,9 +217,10 @@ export function ensurePrefix(name: string, kind: TableKind, conv: NamingConventi
   const prefix = prefixFor(kind, conv);
   if (!prefix || name.startsWith(prefix)) return name;
   // Strip any other known prefix first (e.g. turning dim_x into fact_x).
-  const others = [conv.factPrefix, conv.dimensionPrefix, conv.bridgePrefix, conv.stagingPrefix].filter(
-    (p) => p && p !== prefix,
-  );
+  // Longest first so e.g. "sat_" wins over a hypothetical "s_".
+  const others = allPrefixes(conv)
+    .filter((p) => p && p !== prefix)
+    .sort((a, b) => b.length - a.length);
   let base = name;
   for (const o of others) {
     if (base.startsWith(o)) {
@@ -193,12 +253,27 @@ export function findColumn(t: Table | undefined, id: string): Column | undefined
   return t?.columns.find((c) => c.id === id);
 }
 
+/** Roles a relationship may point to. */
 export function isKeyRole(role: ColumnRole): boolean {
-  return role === 'surrogate_key' || role === 'natural_key';
+  return role === 'surrogate_key' || role === 'natural_key' || role === 'hash_key' || role === 'business_key';
 }
 
+/** Roles that identify a row on their own (surrogate or hash key). */
+export function isIdentifierRole(role: ColumnRole): boolean {
+  return role === 'surrogate_key' || role === 'hash_key';
+}
+
+/**
+ * Primary key columns. Satellites and PIT tables use their parent key plus the
+ * load (or snapshot) date; every other kind uses its surrogate or hash key.
+ */
 export function primaryKeyColumns(t: Table): Column[] {
-  return t.columns.filter((c) => c.role === 'surrogate_key');
+  if (t.kind === 'satellite' || t.kind === 'pit') {
+    const parent = t.columns.filter((c) => c.role === 'foreign_key').slice(0, 1);
+    const date = t.columns.filter((c) => c.role === 'load_date').slice(0, 1);
+    return parent.length ? [...parent, ...date] : [];
+  }
+  return t.columns.filter((c) => isIdentifierRole(c.role));
 }
 
 export function relationshipsFrom(p: Project, tableId: string): Relationship[] {
@@ -248,6 +323,8 @@ export function stripColumnRefs(t: Table, columnIds: string[]): Table {
         partitionColumnId: ph.bigquery.partitionColumnId && gone.has(ph.bigquery.partitionColumnId) ? undefined : ph.bigquery.partitionColumnId,
       },
       dlc: { ...ph.dlc, partitions: ph.dlc.partitions.filter((f) => !gone.has(f.columnId)) },
+      postgres: { ...ph.postgres },
+      mysql: { ...ph.mysql },
     },
   };
 }
@@ -281,6 +358,8 @@ export function cloneWithNewIds(p: Project, name: string, now = new Date().toISO
         partitions: t.physical.dlc.partitions.map((f) => ({ ...f, columnId: mapCol(f.columnId) })),
         extraProperties: t.physical.dlc.extraProperties.map((kv) => ({ ...kv })),
       },
+      postgres: { ...t.physical.postgres },
+      mysql: { ...t.physical.mysql },
     },
   }));
   const layout: Record<string, { x: number; y: number }> = {};

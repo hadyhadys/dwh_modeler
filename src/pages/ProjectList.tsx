@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ProjectSummary } from '../domain/types.ts';
+import { APPROACH_INFO, DIALECT_INFO, WORKLOAD_INFO } from '../domain/approaches.ts';
 import { serializeProject } from '../domain/schema.ts';
 import { repository } from '../storage/index.ts';
 import { useProjects } from '../store/projects.ts';
@@ -7,6 +8,7 @@ import { navigate } from '../store/router.ts';
 import { toast } from '../store/toast.ts';
 import { downloadText, pickFile, slug } from '../lib/download.ts';
 import { Button, IconButton, confirmDialog, promptDialog } from '../components/ui.tsx';
+import { NewProjectDialog, type NewProjectResult } from '../components/NewProjectDialog.tsx';
 import { IconCopy, IconDownload, IconMore, IconPlus, IconTrash, IconUpload, IconTable } from '../components/icons.tsx';
 
 function relTime(iso: string): string {
@@ -21,6 +23,7 @@ function relTime(iso: string): string {
 export function ProjectList() {
   const { items, loaded, refresh, create, createFromSample, rename, duplicate, remove, importJson } = useProjects();
   const [menu, setMenu] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     void refresh();
@@ -33,10 +36,10 @@ export function ProjectList() {
     return () => window.removeEventListener('click', close);
   }, [menu]);
 
-  const onNew = async () => {
-    const name = await promptDialog({ title: 'New project', label: 'Project name', placeholder: 'e.g. Finance mart', confirmLabel: 'Create' });
-    if (!name) return;
-    const p = await create(name);
+  const onNew = () => setCreating(true);
+  const onCreate = async ({ name, ...setup }: NewProjectResult) => {
+    setCreating(false);
+    const p = await create(name, setup);
     navigate({ page: 'editor', projectId: p.id });
   };
 
@@ -72,7 +75,7 @@ export function ProjectList() {
           <img src="/favicon.svg" alt="" className="h-7 w-7" />
           <div>
             <h1 className="text-[16px] font-semibold text-slate-900">DW Modeler</h1>
-            <p className="text-[12px] text-slate-500">Kimball dimensional models → Snowflake · BigQuery · Tencent DLC Iceberg</p>
+            <p className="text-[12px] text-slate-500">OLAP &amp; OLTP data models → DDL for warehouses and databases</p>
           </div>
           <div className="ml-auto flex gap-2">
             <Button onClick={onImport}>
@@ -130,7 +133,12 @@ export function ProjectList() {
                     </IconButton>
                   </div>
                   <p className="mt-1 line-clamp-2 min-h-[34px] text-[12.5px] text-slate-500">{s.description || 'No description'}</p>
-                  <div className="mt-3 flex items-center gap-3 text-[11.5px] text-slate-400">
+                  <div className="mt-2 flex flex-wrap gap-1 text-[10.5px]">
+                    <span className="rounded bg-slate-800 px-1.5 py-px font-semibold text-white">{WORKLOAD_INFO[s.workload ?? 'olap'].label}</span>
+                    <span className="rounded bg-indigo-50 px-1.5 py-px font-medium text-indigo-700">{APPROACH_INFO[s.modelingApproach ?? 'kimball'].label}</span>
+                    <span className="rounded bg-slate-100 px-1.5 py-px font-medium text-slate-600">{DIALECT_INFO[s.defaultDialect ?? 'snowflake'].label}</span>
+                  </div>
+                  <div className="mt-2 flex items-center gap-3 text-[11.5px] text-slate-400">
                     <span>{s.tableCount} tables</span>
                     <span>·</span>
                     <span>Updated {relTime(s.updatedAt)}</span>
@@ -184,6 +192,7 @@ export function ProjectList() {
           </>
         )}
       </main>
+      {creating && <NewProjectDialog onCancel={() => setCreating(false)} onCreate={onCreate} />}
     </div>
   );
 }

@@ -1,12 +1,11 @@
 import type { Project } from '../domain/types.ts';
-import { DIALECTS } from '../domain/types.ts';
+import { APPROACH_INFO, DIALECT_INFO, WORKLOAD_INFO } from '../domain/approaches.ts';
 import { serializeProject } from '../domain/schema.ts';
-import { GENERATORS } from '../generators/index.ts';
 import { flushSave, useEditor } from '../store/editor.ts';
 import { navigate } from '../store/router.ts';
 import { toast } from '../store/toast.ts';
 import { downloadText, slug } from '../lib/download.ts';
-import { Button, IconButton, Select } from './ui.tsx';
+import { Button, IconButton } from './ui.tsx';
 import { IconBack, IconBook, IconDownload, IconTable } from './icons.tsx';
 
 export function TopBar({ project }: { project: Project }) {
@@ -57,16 +56,12 @@ export function TopBar({ project }: { project: Project }) {
         </button>
       </div>
 
-      <label className="flex items-center gap-1.5 text-[12px] text-slate-500">
-        Dialect
-        <Select
-          className="input !h-7 !w-36"
-          value={project.settings.defaultDialect}
-          options={DIALECTS.map((d) => ({ value: d, label: GENERATORS[d].label }))}
-          onChange={(defaultDialect) => update((p) => ({ ...p, settings: { ...p.settings, defaultDialect } }))}
-          aria-label="Default dialect"
-        />
-      </label>
+      <span
+        className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600"
+        title={`${WORKLOAD_INFO[project.settings.workload].title} · ${APPROACH_INFO[project.settings.modelingApproach].description} · ${DIALECT_INFO[project.settings.defaultDialect].label}`}
+      >
+        {WORKLOAD_INFO[project.settings.workload].label} · {APPROACH_INFO[project.settings.modelingApproach].label} · {DIALECT_INFO[project.settings.defaultDialect].label}
+      </span>
       <Button
         size="sm"
         onClick={() => {

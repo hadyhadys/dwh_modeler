@@ -1,8 +1,8 @@
 import { memo } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
-import type { Table } from '../../domain/types.ts';
+import type { ModelingApproach, Table } from '../../domain/types.ts';
 import { displayType } from '../../domain/model.ts';
-import { KIND_STYLE, ROLE_SHORT } from '../../lib/kindStyle.ts';
+import { KIND_STYLE, roleTag } from '../../lib/kindStyle.ts';
 import { NODE_WIDTH } from '../../lib/autoLayout.ts';
 
 export type TableNodeData = {
@@ -10,6 +10,7 @@ export type TableNodeData = {
   errors: number;
   warnings: number;
   highlightColumnId: string | null;
+  approach: ModelingApproach;
 };
 export type TableNodeType = Node<TableNodeData, 'table'>;
 
@@ -23,7 +24,7 @@ export const parseHandle = (h: string | null | undefined): string | null => {
 const hiddenHandle = '!h-2 !w-2 !border-white !bg-slate-400 opacity-0 group-hover/row:opacity-100 group-hover/node:opacity-60 transition';
 
 function TableNodeImpl({ data, selected }: NodeProps<TableNodeType>) {
-  const { table: t, errors, warnings, highlightColumnId } = data;
+  const { table: t, errors, warnings, highlightColumnId, approach } = data;
   const style = KIND_STYLE[t.kind];
   const subtitle =
     t.kind === 'fact'
@@ -32,7 +33,9 @@ function TableNodeImpl({ data, selected }: NodeProps<TableNodeType>) {
         ? [`SCD${t.dimension.scdType}`, t.dimension.isConformed && 'conformed', t.dimension.isRolePlaying && 'role-playing', t.dimension.isJunk && 'junk']
             .filter(Boolean)
             .join(' · ')
-        : t.schema;
+        : t.kind === 'wide' && t.fact.grain.trim()
+          ? t.fact.grain
+          : t.schema;
 
   return (
     <div
@@ -55,14 +58,16 @@ function TableNodeImpl({ data, selected }: NodeProps<TableNodeType>) {
             </span>
           </span>
         </div>
-        <div className="truncate text-[10.5px] capitalize" style={{ color: style.text }}>{subtitle}</div>
+        <div className={`truncate text-[10.5px] ${t.kind === 'fact' || t.kind === 'dimension' ? 'capitalize' : ''}`} style={{ color: style.text }}>
+          {subtitle}
+        </div>
       </div>
 
       {/* Columns */}
       <div className="py-0.5">
         {t.columns.length === 0 && <div className="px-3 py-2 text-[11px] italic text-slate-400">No columns</div>}
         {t.columns.map((c) => {
-          const tag = ROLE_SHORT[c.role];
+          const tag = roleTag(c.role, approach);
           return (
             <div
               key={c.id}
@@ -77,11 +82,11 @@ function TableNodeImpl({ data, selected }: NodeProps<TableNodeType>) {
                   <span className="text-[11px] font-semibold text-amber-600" title={`Measure (${c.additivity?.replace('_', '-')})`}>Σ</span>
                 ) : c.role === 'scd_meta' ? (
                   <span className="text-[10px] text-sky-600" title="SCD meta">⟲</span>
-                ) : c.role === 'audit' ? (
-                  <span className="text-[10px] text-slate-400" title="Audit">◷</span>
+                ) : c.role === 'audit' || c.role === 'load_date' || c.role === 'load_end_date' || c.role === 'record_source' ? (
+                  <span className="text-[10px] text-slate-400" title={c.role === 'audit' ? 'Audit' : 'Load metadata'}>◷</span>
                 ) : null}
               </span>
-              <span className={`truncate font-mono ${c.role === 'surrogate_key' ? 'font-semibold text-slate-900' : 'text-slate-700'}`}>{c.name}</span>
+              <span className={`truncate font-mono ${c.role === 'surrogate_key' || c.role === 'hash_key' ? 'font-semibold text-slate-900' : 'text-slate-700'}`}>{c.name}</span>
               {c.isPII && (
                 <span className="rounded bg-rose-100 px-1 text-[8.5px] font-bold leading-[13px] text-rose-700 ring-1 ring-rose-200" title="Contains personal data (PII)">PII</span>
               )}

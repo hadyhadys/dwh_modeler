@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
-import type { Dialect, Project } from '../../domain/types.ts';
-import { DIALECTS } from '../../domain/types.ts';
+import type { Project } from '../../domain/types.ts';
+import { APPROACH_INFO } from '../../domain/approaches.ts';
 import { LINT_RULES, countBySeverity, type LintIssue, type Severity } from '../../domain/lint.ts';
 import { GENERATORS } from '../../generators/index.ts';
 import { useEditor } from '../../store/editor.ts';
@@ -88,7 +88,7 @@ function LintPanel({ project, issues }: { project: Project; issues: LintIssue[] 
     return (
       <div className="flex h-full items-center justify-center gap-2 text-[13px] text-slate-500">
         <IconCheck size={16} className="text-emerald-600" />
-        {project.tables.length === 0 ? 'Nothing to check yet.' : 'No problems found — your model follows the Kimball rules we check.'}
+        {project.tables.length === 0 ? 'Nothing to check yet.' : `No problems found — your model follows the ${APPROACH_INFO[project.settings.modelingApproach].label} rules we check.`}
       </div>
     );
   }
@@ -141,7 +141,7 @@ export function SqlCode({ sql }: { sql: string }) {
 }
 
 function DdlPanel({ project }: { project: Project }) {
-  const [dialect, setDialect] = useState<Dialect>(project.settings.defaultDialect);
+  const dialect = project.settings.defaultDialect;
   const { ddlScope, setDdlScope } = usePrefs();
   const selected = useEditor((s) => s.selection.tableIds);
   const scopeIds = ddlScope === 'selected' ? selected : undefined;
@@ -151,19 +151,7 @@ function DdlPanel({ project }: { project: Project }) {
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-1.5">
-        <div className="flex rounded-md bg-slate-100 p-0.5" role="tablist" aria-label="Dialect">
-          {DIALECTS.map((d) => (
-            <button
-              key={d}
-              role="tab"
-              aria-selected={dialect === d}
-              className={`rounded px-2.5 py-0.5 text-[12px] font-medium ${dialect === d ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
-              onClick={() => setDialect(d)}
-            >
-              {GENERATORS[d].label}
-            </button>
-          ))}
-        </div>
+        <span className="rounded bg-slate-100 px-2 py-0.5 text-[12px] font-medium text-slate-700">{GENERATORS[dialect].label}</span>
         <div className="flex items-center gap-2 text-[12px] text-slate-600">
           <label className="flex items-center gap-1">
             <input type="radio" className="accent-indigo-600" checked={ddlScope === 'all'} onChange={() => setDdlScope('all')} /> Whole model

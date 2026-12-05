@@ -20,6 +20,7 @@ import {
   newTransactionFact,
   type ConnectRequest,
 } from '../domain/kimball.ts';
+import { newEntity, newHubWithSatellite, newLinkBetween, newWideTable, type TemplateResult } from '../domain/templates.ts';
 import { autoLayout } from '../lib/autoLayout.ts';
 import { repository } from '../storage/index.ts';
 import { toast } from './toast.ts';
@@ -37,6 +38,8 @@ export interface Selection {
 const EMPTY_SELECTION: Selection = { tableIds: [], relationshipId: null, columnId: null };
 
 export type EditorView = 'canvas' | 'dictionary';
+
+export type TemplateId = 'dim_date' | 'scd2_dimension' | 'transaction_fact' | 'hub_with_satellite' | 'link_selected' | 'entity' | 'wide_table';
 
 interface UpdateOpts {
   /** Consecutive updates with the same key within ~1s collapse into one undo step. */
@@ -67,7 +70,7 @@ interface EditorState {
   clearSelection: () => void;
 
   addTable: (kind: TableKind) => string;
-  addTemplate: (template: 'dim_date' | 'scd2_dimension' | 'transaction_fact', name?: string) => string | null;
+  addTemplate: (template: TemplateId, name?: string) => string | null;
   updateTable: (tableId: string, recipe: (t: Table) => Table, coalesceKey?: string) => void;
   deleteTables: (ids: string[]) => void;
   addColumn: (tableId: string, init?: Partial<Column>) => string;
@@ -119,6 +122,18 @@ function nextPosition(p: Project): Position {
 
 export const useEditor = create<EditorState>((set, get) => {
   const replaceTable = (p: Project, t: Table): Project => ({ ...p, tables: p.tables.map((x) => (x.id === t.id ? t : x)) });
+
+  /** Insert several tables (laid out left to right) and their relationships in one undo step. */
+  const insertTemplate = (res: TemplateResult): string => {
+    get().update((p) => {
+      const start = nextPosition(p);
+      const layout = { ...p.layout };
+      res.tables.forEach((t, i) => (layout[t.id] = { x: start.x + i * 320, y: start.y }));
+      return { ...p, tables: [...p.tables, ...res.tables], relationships: [...p.relationships, ...res.relationships], layout };
+    });
+    set({ selection: { tableIds: [res.tables[0].id], relationshipId: null, columnId: null } });
+    return res.tables[0].id;
+  };
 
   const insertTable = (t: Table, pos?: Position) => {
     get().update((p) => ({ ...p, tables: [...p.tables, t], layout: { ...p.layout, [t.id]: pos ?? nextPosition(p) } }));
@@ -183,7 +198,7 @@ export const useEditor = create<EditorState>((set, get) => {
 
     addTable: (kind) => {
       const p = get().project!;
-      const t = newBlankTable(kind, p.settings.defaultSchema, p.tables.map((x) => x.name), p.settings.namingConvention);
+      const t = newBlankTable(kind, p.settings.defaultSchema, p.tables.map((x) => x.name), p.settings.namingConvention, p.settings.modelingApproach);
       if (kind === 'fact') t.fact.grain = '';
       return insertTable(t);
     },
@@ -193,8 +208,34 @@ export const useEditor = create<EditorState>((set, get) => {
       const conv = p.settings.namingConvention;
       const schema = p.settings.defaultSchema;
       const taken = p.tables.map((x) => x.name);
+      const approach = p.settings.modelingApproach;
+      if (template === 'hub_with_satellite' || template === 'link_selected') {
+        let res: TemplateResult | { error: string };
+        if (template === 'hub_with_satellite') {
+          res = newHubWithSatellite(name ?? 'entity', schema, approach, conv);
+        } else {
+          const parents = get()
+            .selection.tableIds.map((id) => p.tables.find((x) => x.id === id))
+            .filter((x): x is Table => !!x && (x.kind === 'hub' || x.kind === 'link'));
+          res = newLinkBetween(parents, schema, approach, conv, name);
+        }
+        if ('error' in res) {
+          toast(res.error, 'info');
+          return null;
+        }
+        const names = [...taken];
+        for (const t of res.tables) {
+          t.name = uniqueName(t.name, names);
+          names.push(t.name);
+        }
+        return insertTemplate(res);
+      }
       let t: Table;
-      if (template === 'dim_date') {
+      if (template === 'entity') {
+        t = newEntity(name ?? 'entity', schema, conv);
+      } else if (template === 'wide_table') {
+        t = newWideTable(name ?? 'wide', schema, conv);
+      } else if (template === 'dim_date') {
         t = generateDimDate(schema, conv);
         if (taken.includes(t.name)) {
           toast(`${t.name} already exists`, 'info');

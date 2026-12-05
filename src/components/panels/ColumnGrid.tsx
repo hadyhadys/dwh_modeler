@@ -1,16 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Column, Table } from '../../domain/types.ts';
-import { ADDITIVITY, COLUMN_ROLES, LOGICAL_TYPES } from '../../domain/types.ts';
+import type { Column, ColumnRole, ModelingApproach, Table } from '../../domain/types.ts';
+import { ADDITIVITY, LOGICAL_TYPES } from '../../domain/types.ts';
+import { rolesFor } from '../../domain/approaches.ts';
 import { useEditor } from '../../store/editor.ts';
-import { ROLE_LABEL } from '../../lib/kindStyle.ts';
+import { roleLabel } from '../../lib/kindStyle.ts';
 import { Checkbox, IconButton, Select } from '../ui.tsx';
 import { IconGrip, IconPlus, IconTrash } from '../icons.tsx';
 
 const typeOptions = LOGICAL_TYPES.map((t) => ({ value: t, label: t }));
-const roleOptions = COLUMN_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }));
 const addOptions = ADDITIVITY.map((a) => ({ value: a, label: a.replace('_', '-') }));
 
-export function ColumnGrid({ table, fkColumnIds }: { table: Table; fkColumnIds: Set<string> }) {
+/** The approach's roles, plus the column's current role if the approach doesn't list it. */
+function roleOptions(approach: ModelingApproach, current: ColumnRole) {
+  const roles = rolesFor(approach);
+  const list = roles.includes(current) ? roles : [...roles, current];
+  return list.map((r) => ({ value: r, label: roleLabel(r, approach) }));
+}
+
+export function ColumnGrid({ table, fkColumnIds, approach }: { table: Table; fkColumnIds: Set<string>; approach: ModelingApproach }) {
   const { updateColumn, addColumn, deleteColumn, moveColumn } = useEditor.getState();
   const highlight = useEditor((s) => s.selection.columnId);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
@@ -95,7 +102,7 @@ export function ColumnGrid({ table, fkColumnIds }: { table: Table; fkColumnIds: 
                 onChange={(e) => upd(c, { name: e.target.value }, 'name')}
               />
               <Select className="input !h-6 !px-1 !text-[11.5px]" value={c.logicalType} options={typeOptions} onChange={(v) => upd(c, { logicalType: v })} aria-label="Logical type" />
-              <Select className="input !h-6 !px-1 !text-[11.5px]" value={c.role} options={roleOptions} onChange={(v) => upd(c, { role: v })} aria-label="Role" />
+              <Select className="input !h-6 !px-1 !text-[11.5px]" value={c.role} options={roleOptions(approach, c.role)} onChange={(v) => upd(c, { role: v })} aria-label="Role" />
               <IconButton label={`Delete ${c.name}`} className="!h-6 !w-6 hover:!text-red-600" onClick={() => deleteColumn(table.id, c.id)}>
                 <IconTrash size={13} />
               </IconButton>
@@ -140,7 +147,7 @@ export function ColumnGrid({ table, fkColumnIds }: { table: Table; fkColumnIds: 
               <Checkbox checked={c.isPII} onChange={(v) => upd(c, { isPII: v })} label={<span className="text-[11px] text-rose-700">PII</span>} title="Contains personal data" />
             </div>
             {c.role === 'foreign_key' && !fkColumnIds.has(c.id) && (
-              <div className="mt-1 pl-[18px] text-[11px] text-red-600">Not connected — drag from this column on the canvas to a dimension key.</div>
+              <div className="mt-1 pl-[18px] text-[11px] text-red-600">Not connected — drag from this column on the canvas to the key of the table it references.</div>
             )}
           </div>
         ))}

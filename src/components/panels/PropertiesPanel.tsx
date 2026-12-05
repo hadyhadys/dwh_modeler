@@ -1,10 +1,11 @@
-import type { Project, Relationship, ScdType, Table } from '../../domain/types.ts';
-import { CARDINALITIES, DIALECTS, FACT_TYPES, TABLE_KINDS } from '../../domain/types.ts';
-import { ensurePrefix, findColumn, findTable, isSnakeCase, toSnakeCase } from '../../domain/model.ts';
+import type { NamingConvention, Project, Relationship, ScdType, Table, TableKind } from '../../domain/types.ts';
+import { CARDINALITIES, FACT_TYPES } from '../../domain/types.ts';
+import { APPROACH_INFO, DIALECT_INFO, KIND_LABEL, WORKLOAD_INFO, kindsFor } from '../../domain/approaches.ts';
+import { ensurePrefix, findColumn, findTable, isKeyRole, isSnakeCase, prefixFor, toSnakeCase } from '../../domain/model.ts';
 import { scd2ColumnIds, setScdType } from '../../domain/kimball.ts';
 import { suggestsUpsert } from '../../generators/index.ts';
 import { useEditor } from '../../store/editor.ts';
-import { KIND_STYLE, ROLE_LABEL } from '../../lib/kindStyle.ts';
+import { KIND_STYLE, roleLabel, roleTag } from '../../lib/kindStyle.ts';
 import { Button, Checkbox, Field, Section, Select, confirmDialog } from '../ui.tsx';
 import { IconAlert, IconTrash, IconWand } from '../icons.tsx';
 import { ColumnGrid } from './ColumnGrid.tsx';
@@ -27,12 +28,32 @@ export function PropertiesPanel({ project }: { project: Project }) {
 
 // ---------------------------------------------------------------------------
 
+/** Kinds whose name prefix is suggested (mirrors the naming-prefix lint rule). */
+const PREFIXED_KINDS = new Set<TableKind>(['fact', 'dimension', 'hub', 'link', 'satellite', 'pit', 'wide']);
+
+/** Naming-convention field for each kind. */
+const PREFIX_FIELD: Record<TableKind, keyof Omit<NamingConvention, 'enforceSnakeCase'>> = {
+  fact: 'factPrefix',
+  dimension: 'dimensionPrefix',
+  bridge: 'bridgePrefix',
+  staging: 'stagingPrefix',
+  hub: 'hubPrefix',
+  link: 'linkPrefix',
+  satellite: 'satellitePrefix',
+  pit: 'pitPrefix',
+  reference: 'referencePrefix',
+  entity: 'entityPrefix',
+  wide: 'widePrefix',
+};
+
 function TableEditor({ table: t, project }: { table: Table; project: Project }) {
   const { updateTable, deleteTables } = useEditor.getState();
   const conv = project.settings.namingConvention;
   const style = KIND_STYLE[t.kind];
   const prefixed = ensurePrefix(t.name, t.kind, conv);
-  const needsPrefix = (t.kind === 'fact' || t.kind === 'dimension') && prefixed !== t.name;
+  const needsPrefix = PREFIXED_KINDS.has(t.kind) && prefixed !== t.name;
+  const approach = project.settings.modelingApproach;
+  const kinds = kindsFor(approach).includes(t.kind) ? kindsFor(approach) : [...kindsFor(approach), t.kind];
   const fkColumnIds = new Set(project.relationships.filter((r) => r.fromTableId === t.id).map((r) => r.fromColumnId));
   const set = (patch: Partial<Table>, key?: string) => updateTable(t.id, (x) => ({ ...x, ...patch }), key ? `tbl:${t.id}:${key}` : undefined);
 
@@ -80,7 +101,7 @@ function TableEditor({ table: t, project }: { table: Table; project: Project }) 
             hint={
               needsPrefix ? (
                 <span className="flex items-center gap-1 text-amber-700">
-                  <IconAlert size={12} /> {t.kind === 'fact' ? 'Facts' : 'Dimensions'} should start with "{t.kind === 'fact' ? conv.factPrefix : conv.dimensionPrefix}".
+                  <IconAlert size={12} /> {KIND_LABEL[t.kind]} names should start with "{prefixFor(t.kind, conv)}".
                   <button className="ml-1 inline-flex items-center gap-0.5 font-medium text-indigo-600 hover:underline" onClick={() => set({ name: prefixed })}>
                     <IconWand size={11} /> Rename to {prefixed}
                   </button>
@@ -102,7 +123,7 @@ function TableEditor({ table: t, project }: { table: Table; project: Project }) 
               <input className="input font-mono" value={t.schema} onChange={(e) => set({ schema: e.target.value }, 'schema')} />
             </Field>
             <Field label="Kind">
-              <Select value={t.kind} options={TABLE_KINDS.map((k) => ({ value: k, label: KIND_STYLE[k].label }))} onChange={(kind) => set({ kind })} />
+              <Select value={t.kind} options={kinds.map((k) => ({ value: k, label: KIND_STYLE[k].label }))} onChange={(kind) => set({ kind })} />
             </Field>
           </div>
           <Field label="Description">
@@ -159,6 +180,14 @@ function TableEditor({ table: t, project }: { table: Table; project: Project }) 
         </Section>
       )}
 
+      {t.kind === 'wide' && (
+        <Section title="Wide table">
+          <Field label="Grain statement" hint="One Big Table: state what one row represents, e.g. one row per order line with customer and product attributes.">
+            <textarea className="input" rows={2} value={t.fact.grain} placeholder="One row per …" onChange={(e) => set({ fact: { ...t.fact, grain: e.target.value } }, 'grain')} />
+          </Field>
+        </Section>
+      )}
+
       {t.kind === 'dimension' && (
         <Section title="Dimension">
           <div className="space-y-3">
@@ -188,11 +217,11 @@ function TableEditor({ table: t, project }: { table: Table; project: Project }) 
       )}
 
       <Section title={`Columns (${t.columns.length})`}>
-        <ColumnGrid table={t} fkColumnIds={fkColumnIds} />
+        <ColumnGrid table={t} fkColumnIds={fkColumnIds} approach={approach} />
       </Section>
 
-      <Section title="Physical options" defaultOpen={true} right={suggestsUpsert(t) && !t.physical.dlc.upsertEnabled ? <span className="text-[10.5px] text-amber-700">DLC upsert suggested</span> : undefined}>
-        <PhysicalOptions table={t} defaultDialect={project.settings.defaultDialect} />
+      <Section title="Physical options" defaultOpen={true} right={project.settings.defaultDialect === 'dlc' && suggestsUpsert(t) && !t.physical.dlc.upsertEnabled ? <span className="text-[10.5px] text-amber-700">DLC upsert suggested</span> : undefined}>
+        <PhysicalOptions table={t} dialect={project.settings.defaultDialect} />
       </Section>
     </div>
   );
@@ -230,10 +259,13 @@ function RelationshipEditor({ rel, project }: { rel: Relationship; project: Proj
             <Field label={`From column (${from?.name ?? ''})`}>
               <Select value={rel.fromColumnId} options={(from?.columns ?? []).map((c) => ({ value: c.id, label: c.name }))} onChange={(fromColumnId) => set({ fromColumnId })} />
             </Field>
-            <Field label={`To column (${to?.name ?? ''})`} hint={toCol && toCol.role !== 'surrogate_key' && toCol.role !== 'natural_key' ? <span className="text-red-600">Should reference a key column.</span> : undefined}>
+            <Field label={`To column (${to?.name ?? ''})`} hint={toCol && !isKeyRole(toCol.role) ? <span className="text-red-600">Should reference a key column.</span> : undefined}>
               <Select
                 value={rel.toColumnId}
-                options={(to?.columns ?? []).map((c) => ({ value: c.id, label: `${c.name}${c.role === 'surrogate_key' ? ' (SK)' : c.role === 'natural_key' ? ' (NK)' : ''}` }))}
+                options={(to?.columns ?? []).map((c) => {
+                  const tag = isKeyRole(c.role) ? roleTag(c.role, project.settings.modelingApproach)?.tag : undefined;
+                  return { value: c.id, label: `${c.name}${tag ? ` (${tag})` : ''}` };
+                })}
                 onChange={(toColumnId) => set({ toColumnId })}
               />
             </Field>
@@ -292,11 +324,13 @@ function MultiSelection({ project, ids }: { project: Project; ids: string[] }) {
 function ProjectSettingsPanel({ project }: { project: Project }) {
   const update = useEditor.getState().update;
   const s = project.settings;
+  const approach = APPROACH_INFO[s.modelingApproach];
   const setS = (patch: Partial<Project['settings']>, key?: string) => update((p) => ({ ...p, settings: { ...p.settings, ...patch } }), { coalesceKey: key ? `settings:${key}` : undefined });
   const setConv = (patch: Partial<Project['settings']['namingConvention']>, key?: string) => setS({ namingConvention: { ...s.namingConvention, ...patch } }, key);
-  const counts = TABLE_KINDS.map((k) => [k, project.tables.filter((t) => t.kind === k).length] as const);
+  const counts = approach.kinds.map((k) => [k, project.tables.filter((t) => t.kind === k).length] as const);
   const roleCounts = new Map<string, number>();
   for (const t of project.tables) for (const c of t.columns) roleCounts.set(c.role, (roleCounts.get(c.role) ?? 0) + 1);
+  const shownRoles = ['measure', 'foreign_key'] as const;
 
   return (
     <div>
@@ -305,11 +339,20 @@ function ProjectSettingsPanel({ project }: { project: Project }) {
         <p className="text-[11.5px] text-slate-500">Select a table or relationship on the canvas to edit it.</p>
       </div>
       <Section title="Overview">
+        <div className="mb-3 flex flex-wrap gap-1.5 text-[11px]">
+          <span className="rounded-full bg-slate-800 px-2 py-0.5 font-semibold text-white" title={WORKLOAD_INFO[s.workload].title}>
+            {WORKLOAD_INFO[s.workload].label}
+          </span>
+          <span className="rounded-full bg-indigo-50 px-2 py-0.5 font-medium text-indigo-700 ring-1 ring-indigo-200" title={approach.description}>
+            {approach.label}
+          </span>
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-700 ring-1 ring-slate-200">{DIALECT_INFO[s.defaultDialect].label}</span>
+        </div>
         <div className="grid grid-cols-4 gap-2">
           {counts.map(([k, n]) => (
             <div key={k} className="rounded-md border border-slate-200 px-2 py-1.5">
               <div className="text-[16px] font-semibold text-slate-900">{n}</div>
-              <div className="text-[10.5px] font-medium uppercase tracking-wide" style={{ color: KIND_STYLE[k].text }}>
+              <div className="truncate text-[10.5px] font-medium uppercase tracking-wide" style={{ color: KIND_STYLE[k].text }}>
                 {KIND_STYLE[k].label}
               </div>
             </div>
@@ -318,11 +361,12 @@ function ProjectSettingsPanel({ project }: { project: Project }) {
         <div className="mt-2 text-[11.5px] text-slate-500">
           {[
             `${project.relationships.length} relationships`,
-            ...[...roleCounts.entries()]
-              .filter(([r]) => r === 'measure' || r === 'foreign_key')
-              .map(([r, n]) => `${n} ${ROLE_LABEL[r as keyof typeof ROLE_LABEL].toLowerCase()}s`),
+            ...shownRoles.filter((r) => roleCounts.has(r)).map((r) => `${roleCounts.get(r)} ${roleLabel(r, s.modelingApproach).toLowerCase()}s`),
           ].join(' · ')}
         </div>
+        <p className="mt-2 text-[11px] leading-snug text-slate-500">
+          Workload, database and data model are chosen when the project is created. To use others, create a new project.
+        </p>
       </Section>
       <Section title="General">
         <div className="space-y-3">
@@ -336,40 +380,42 @@ function ProjectSettingsPanel({ project }: { project: Project }) {
             <Field label="Default schema">
               <input className="input font-mono" value={s.defaultSchema} onChange={(e) => setS({ defaultSchema: e.target.value }, 'schema')} />
             </Field>
-            <Field label="Default dialect">
-              <Select value={s.defaultDialect} options={DIALECTS.map((d) => ({ value: d, label: d === 'dlc' ? 'DLC Iceberg' : d === 'bigquery' ? 'BigQuery' : 'Snowflake' }))} onChange={(defaultDialect) => setS({ defaultDialect })} />
+            <Field label="Database">
+              <input className="input bg-slate-50 text-slate-600" value={DIALECT_INFO[s.defaultDialect].label} readOnly title="Chosen when the project is created" />
             </Field>
           </div>
         </div>
       </Section>
-      <Section title="Dialect settings">
-        <div className="space-y-3">
-          <Field label="BigQuery project id" hint="Optional. Tables render as `project.dataset.table`.">
+      {s.defaultDialect === 'bigquery' && (
+        <Section title="BigQuery settings">
+          <Field label="Project id" hint="Optional. Tables render as `project.dataset.table`.">
             <input className="input font-mono" value={s.bigqueryProjectId ?? ''} placeholder="my-gcp-project" onChange={(e) => setS({ bigqueryProjectId: e.target.value || undefined }, 'bq')} />
           </Field>
-          <Field label="DLC catalog" hint="Optional prefix, e.g. DataLakeCatalog → `DataLakeCatalog`.`db`.`table`.">
-            <input className="input font-mono" value={s.dlcCatalog ?? ''} placeholder="DataLakeCatalog" onChange={(e) => setS({ dlcCatalog: e.target.value || undefined }, 'dlc')} />
-          </Field>
-          <div className="flex flex-col gap-1.5">
-            <Checkbox checked={s.dlcUsingIceberg} onChange={(dlcUsingIceberg) => setS({ dlcUsingIceberg })} label={<>DLC: emit <code className="font-mono text-[11.5px]">USING iceberg</code></>} />
-            <Checkbox checked={s.dlcEmitNotNull} onChange={(dlcEmitNotNull) => setS({ dlcEmitNotNull })} label={<>DLC: emit <code className="font-mono text-[11.5px]">NOT NULL</code> on required columns</>} />
+        </Section>
+      )}
+      {s.defaultDialect === 'dlc' && (
+        <Section title="DLC settings">
+          <div className="space-y-3">
+            <Field label="Catalog" hint="Optional prefix, e.g. DataLakeCatalog → `DataLakeCatalog`.`db`.`table`.">
+              <input className="input font-mono" value={s.dlcCatalog ?? ''} placeholder="DataLakeCatalog" onChange={(e) => setS({ dlcCatalog: e.target.value || undefined }, 'dlc')} />
+            </Field>
+            <div className="flex flex-col gap-1.5">
+              <Checkbox checked={s.dlcUsingIceberg} onChange={(dlcUsingIceberg) => setS({ dlcUsingIceberg })} label={<>Emit <code className="font-mono text-[11.5px]">USING iceberg</code></>} />
+              <Checkbox checked={s.dlcEmitNotNull} onChange={(dlcEmitNotNull) => setS({ dlcEmitNotNull })} label={<>Emit <code className="font-mono text-[11.5px]">NOT NULL</code> on required columns</>} />
+            </div>
           </div>
-        </div>
-      </Section>
+        </Section>
+      )}
       <Section title="Naming convention">
         <div className="grid grid-cols-2 gap-2">
-          <Field label="Fact prefix">
-            <input className="input font-mono" value={s.namingConvention.factPrefix} onChange={(e) => setConv({ factPrefix: e.target.value }, 'fp')} />
-          </Field>
-          <Field label="Dimension prefix">
-            <input className="input font-mono" value={s.namingConvention.dimensionPrefix} onChange={(e) => setConv({ dimensionPrefix: e.target.value }, 'dp')} />
-          </Field>
-          <Field label="Bridge prefix">
-            <input className="input font-mono" value={s.namingConvention.bridgePrefix} onChange={(e) => setConv({ bridgePrefix: e.target.value }, 'bp')} />
-          </Field>
-          <Field label="Staging prefix">
-            <input className="input font-mono" value={s.namingConvention.stagingPrefix} onChange={(e) => setConv({ stagingPrefix: e.target.value }, 'sp')} />
-          </Field>
+          {approach.kinds.map((k) => {
+            const field = PREFIX_FIELD[k];
+            return (
+              <Field key={k} label={`${KIND_LABEL[k]} prefix`}>
+                <input className="input font-mono" value={s.namingConvention[field]} placeholder="(none)" onChange={(e) => setConv({ [field]: e.target.value }, field)} />
+              </Field>
+            );
+          })}
         </div>
         <div className="mt-3">
           <Checkbox checked={s.namingConvention.enforceSnakeCase} onChange={(enforceSnakeCase) => setConv({ enforceSnakeCase })} label="Enforce lowercase snake_case" />

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { Project, ProjectSummary } from '../domain/types.ts';
-import { cloneWithNewIds, createProject, newId } from '../domain/model.ts';
+import { cloneWithNewIds, createProject, newId, type ProjectSetup } from '../domain/model.ts';
 import { parseProjectJson } from '../domain/schema.ts';
 import { repository } from '../storage/index.ts';
 import sample from '../samples/sales.json';
@@ -9,7 +9,7 @@ interface ProjectsState {
   items: ProjectSummary[];
   loaded: boolean;
   refresh: () => Promise<void>;
-  create: (name: string) => Promise<Project>;
+  create: (name: string, setup?: ProjectSetup) => Promise<Project>;
   createFromSample: () => Promise<Project>;
   rename: (id: string, name: string) => Promise<void>;
   duplicate: (id: string) => Promise<Project | null>;
@@ -27,8 +27,8 @@ export const useProjects = create<ProjectsState>((set, get) => ({
   items: [],
   loaded: false,
   refresh: async () => set({ items: await repository.list(), loaded: true }),
-  create: async (name) => {
-    const p = createProject(name.trim() || 'Untitled model');
+  create: async (name, setup) => {
+    const p = createProject(name.trim() || 'Untitled model', undefined, setup);
     await repository.save(p);
     await get().refresh();
     return p;

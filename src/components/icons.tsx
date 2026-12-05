@@ -41,3 +41,6 @@ export const IconMore = (p: P) => <svg {...base(p)}><circle cx="12" cy="5" r="1"
 export const IconInfo = (p: P) => <svg {...base(p)}><circle cx="12" cy="12" r="9" /><path d="M12 16v-5M12 8h.01" /></svg>;
 export const IconError = (p: P) => <svg {...base(p)}><circle cx="12" cy="12" r="9" /><path d="M15 9l-6 6M9 9l6 6" /></svg>;
 export const IconCheck = (p: P) => <svg {...base(p)}><path d="M20 6 9 17l-5-5" /></svg>;
+export const IconHub = (p: P) => <svg {...base(p)}><circle cx="12" cy="12" r="3.5" /><circle cx="19" cy="5" r="2" /><circle cx="19" cy="19" r="2" /><circle cx="5" cy="12" r="2" /><path d="m14.5 9.5 3-3M14.5 14.5l3 3M8.5 12H7" /></svg>;
+export const IconLink = (p: P) => <svg {...base(p)}><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" /><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" /></svg>;
+export const IconEntity = (p: P) => <svg {...base(p)}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M8 13h8M8 16h5" /></svg>;

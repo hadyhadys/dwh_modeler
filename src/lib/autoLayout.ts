@@ -1,7 +1,12 @@
 /**
- * Auto layout with dagre: staging → dimensions (left) → facts (center) → dimensions (right).
+ * Auto layout with dagre.
+ *
+ * Kimball: staging → dimensions (left) → facts (center) → dimensions (right).
  * Half of the dimensions are linked "into" the facts and half "out of" them so
  * dagre ranks them on either side, which keeps facts in the middle.
+ *
+ * Other approaches: referenced tables on the left, referencing tables to their
+ * right (hubs → links/satellites, parent entities → child entities).
  */
 import dagre from 'dagre';
 import type { Position, Project } from '../domain/types.ts';
@@ -17,6 +22,7 @@ export function autoLayout(p: Project): Record<string, Position> {
   for (const t of p.tables) g.setNode(t.id, { width: NODE_WIDTH, height: nodeHeight(t.columns.length) });
 
   const kind = new Map(p.tables.map((t) => [t.id, t.kind]));
+  const kimball = p.settings.modelingApproach === 'kimball';
   // Decide side for each dimension: alternate by order of first reference.
   const side = new Map<string, 'left' | 'right'>();
   let flip = false;
@@ -32,7 +38,7 @@ export function autoLayout(p: Project): Record<string, Position> {
     const key = `${r.fromTableId}->${r.toTableId}`;
     if (seen.has(key) || !g.hasNode(r.fromTableId) || !g.hasNode(r.toTableId)) continue;
     seen.add(key);
-    if (side.get(r.toTableId) === 'left') g.setEdge(r.toTableId, r.fromTableId);
+    if (!kimball || side.get(r.toTableId) === 'left') g.setEdge(r.toTableId, r.fromTableId);
     else g.setEdge(r.fromTableId, r.toTableId);
   }
   // Staging feeds dims/facts: keep it on the far left via weak edges to facts.

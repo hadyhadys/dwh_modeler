@@ -4,7 +4,7 @@
 import type { Column, LogicalType, Project, Table } from '../domain/types.ts';
 import { findColumn } from '../domain/model.ts';
 import type { GenerateOptions } from './common.ts';
-import { alignDefs, colsByIds, foreignKeys, kindLabel, oneLine, orderedTables, pkColumns, sqlQuoteDouble } from './common.ts';
+import { alignDefs, grainOf, colsByIds, foreignKeys, kindLabel, oneLine, orderedTables, pkColumns, sqlQuoteDouble } from './common.ts';
 
 export function bigqueryType(c: Pick<Column, 'logicalType' | 'precision' | 'scale'>): string {
   if (c.logicalType === 'decimal') {
@@ -68,7 +68,7 @@ export function generateBigQuery(p: Project, opts: GenerateOptions = {}): string
 
   for (const t of tables) {
     out.push(`-- ${t.name} (${kindLabel(t)})`);
-    if (t.kind === 'fact' && t.fact.grain.trim()) out.push(`-- Grain: ${oneLine(t.fact.grain)}`);
+    if (grainOf(t)) out.push(`-- Grain: ${grainOf(t)}`);
     out.push(`CREATE OR REPLACE TABLE ${qualified(p, t)} (`);
 
     const rows: [string, string][] = t.columns.map((c) => {

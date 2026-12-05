@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LOGICAL_TYPES, type LogicalType } from '../src/domain/types.ts';
-import { bigqueryType, dlcType, snowflakeType } from '../src/generators/index.ts';
+import { bigqueryType, dlcType, mysqlType, postgresType, snowflakeType } from '../src/generators/index.ts';
 
 const t = (logicalType: LogicalType, precision?: number, scale?: number) => ({ logicalType, precision, scale });
 
@@ -24,6 +24,19 @@ describe('type mapping', () => {
     expect(LOGICAL_TYPES.map((l) => dlcType(t(l, 12, 3)))).toEqual([
       'string', 'int', 'bigint', 'decimal(12,3)', 'double', 'boolean', 'date', 'timestamp', 'timestamp', 'string',
     ]);
+  });
+  it('PostgreSQL', () => {
+    expect(LOGICAL_TYPES.map((l) => postgresType(t(l, 12, 3)))).toEqual([
+      'TEXT', 'INTEGER', 'BIGINT', 'NUMERIC(12,3)', 'DOUBLE PRECISION', 'BOOLEAN', 'DATE', 'TIMESTAMP', 'TIMESTAMPTZ', 'JSONB',
+    ]);
+  });
+  it('MySQL', () => {
+    expect(LOGICAL_TYPES.map((l) => mysqlType(t(l, 12, 3)))).toEqual([
+      'VARCHAR(255)', 'INT', 'BIGINT', 'DECIMAL(12,3)', 'DOUBLE', 'BOOLEAN', 'DATE', 'DATETIME(6)', 'TIMESTAMP(6)', 'JSON',
+    ]);
+  });
+  it('MySQL clamps DECIMAL to its limits (65,30)', () => {
+    expect(mysqlType(t('decimal', 76, 38))).toBe('DECIMAL(65,30)');
   });
   it('decimal defaults to (18,2)', () => {
     expect(snowflakeType(t('decimal'))).toBe('NUMBER(18,2)');

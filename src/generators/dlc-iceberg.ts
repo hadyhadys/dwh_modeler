@@ -8,7 +8,7 @@
 import type { Column, DlcPartitionField, LogicalType, Project, Table } from '../domain/types.ts';
 import { findColumn } from '../domain/model.ts';
 import type { GenerateOptions } from './common.ts';
-import { alignDefs, foreignKeys, kindLabel, oneLine, orderedTables, pkColumns, sqlQuoteBackslash } from './common.ts';
+import { alignDefs, grainOf, foreignKeys, kindLabel, oneLine, orderedTables, pkColumns, sqlQuoteBackslash } from './common.ts';
 
 export function dlcType(c: Pick<Column, 'logicalType' | 'precision' | 'scale'>): string {
   const map: Record<LogicalType, string> = {
@@ -80,7 +80,7 @@ export function generateDlcIceberg(p: Project, opts: GenerateOptions = {}): stri
     const pkIds = new Set(pks.map((c) => c.id));
 
     out.push(`-- Table: ${t.name} (${kindLabel(t)})`);
-    if (t.kind === 'fact' && t.fact.grain.trim()) out.push(`-- Grain: ${oneLine(t.fact.grain)}`);
+    if (grainOf(t)) out.push(`-- Grain: ${grainOf(t)}`);
     if (pks.length) out.push(`-- PK: ${pks.map((c) => c.name).join(', ')}`);
     for (const f of fks) {
       out.push(`-- FK: ${f.column.name} -> ${f.refTable.name}.${f.refColumn.name}${f.rel.roleName ? ` (role: ${f.rel.roleName})` : ''}`);

@@ -2,13 +2,15 @@
  * Kimball helpers: SCD2 columns, audit columns, dim_date generator, table
  * templates and FK auto-creation when relating tables.
  */
-import type { Column, NamingConvention, Project, Relationship, ScdType, Table, TableKind } from './types.ts';
+import type { Column, ModelingApproach, NamingConvention, Project, Relationship, ScdType, Table, TableKind } from './types.ts';
+import { isVault } from './approaches.ts';
 import {
   DEFAULT_NAMING,
   baseName,
   ensurePrefix,
   findColumn,
   findTable,
+  isIdentifierRole,
   isKeyRole,
   makeColumn,
   makeTable,
@@ -142,21 +144,78 @@ export function newTransactionFact(rawName: string, schema: string, conv: Naming
   return t;
 }
 
-/** Blank table of a given kind with a sensible starter column set. */
-export function newBlankTable(kind: TableKind, schema: string, taken: string[], conv: NamingConvention = DEFAULT_NAMING): Table {
+/** Data Vault load metadata: load date, optional load end date (DV 1.0 satellites) and record source. */
+export function vaultMetaColumns(withEndDate = false): Column[] {
+  const cols = [makeColumn({ name: 'load_date', logicalType: 'timestamp', role: 'load_date', description: 'When the row was loaded into the vault.' })];
+  if (withEndDate) cols.push(makeColumn({ name: 'load_end_date', logicalType: 'timestamp', role: 'load_end_date', nullable: true, description: 'When this satellite row was superseded (NULL for the current row).' }));
+  cols.push(makeColumn({ name: 'record_source', logicalType: 'string', role: 'record_source', description: 'Source system the row was loaded from.' }));
+  return cols;
+}
+
+/** Hub or link key: a hash key in Data Vault 2.0, a sequence surrogate key in 1.0. */
+export function vaultKeyColumn(base: string, approach: ModelingApproach): Column {
+  return approach === 'data_vault_2'
+    ? makeColumn({ name: `${base}_hk`, logicalType: 'string', role: 'hash_key', description: `Hash of the business key(s) of ${base}.` })
+    : makeColumn({ name: `${base}_sk`, logicalType: 'bigint', role: 'surrogate_key', description: `Sequence surrogate key of ${base}.` });
+}
+
+/** Blank table of a given kind with a sensible starter column set for the approach. */
+export function newBlankTable(kind: TableKind, schema: string, taken: string[], conv: NamingConvention = DEFAULT_NAMING, approach: ModelingApproach = 'kimball'): Table {
   const name = uniqueName(ensurePrefix('new', kind, conv), taken);
-  const base = baseName(name, kind, conv);
+  const base = baseName(name, kind, conv) || name;
+  const vault = isVault(approach);
   const cols: Column[] = [];
-  if (kind === 'fact' || kind === 'dimension') {
-    cols.push(makeColumn({ name: `${base}_sk`, logicalType: 'bigint', role: 'surrogate_key', nullable: false }));
+  switch (kind) {
+    case 'fact':
+    case 'dimension':
+      cols.push(makeColumn({ name: `${base}_sk`, logicalType: 'bigint', role: 'surrogate_key', nullable: false }));
+      if (kind === 'dimension') cols.push(makeColumn({ name: `${base}_id`, logicalType: 'string', role: 'natural_key', nullable: false }));
+      break;
+    case 'bridge':
+      if (vault) {
+        cols.push(makeColumn({ name: 'snapshot_date', logicalType: 'date', role: 'load_date', description: 'Snapshot date of the bridge row.' }));
+      } else {
+        cols.push(makeColumn({ name: 'group_key', logicalType: 'bigint', role: 'foreign_key', nullable: false }));
+        cols.push(makeColumn({ name: 'member_key', logicalType: 'bigint', role: 'foreign_key', nullable: false }));
+        cols.push(makeColumn({ name: 'weighting_factor', logicalType: 'decimal', precision: 9, scale: 6, role: 'measure', additivity: 'additive', nullable: true }));
+      }
+      break;
+    case 'staging':
+      cols.push(makeColumn({ name: 'source_id', logicalType: 'string', role: vault ? 'business_key' : 'natural_key', nullable: false }));
+      break;
+    case 'hub':
+      cols.push(vaultKeyColumn(base, approach));
+      cols.push(makeColumn({ name: `${base}_id`, logicalType: 'string', role: 'business_key', description: `Business key of ${base}.` }));
+      cols.push(...vaultMetaColumns());
+      break;
+    case 'link':
+      cols.push(vaultKeyColumn(base, approach));
+      cols.push(...vaultMetaColumns());
+      break;
+    case 'satellite':
+      cols.push(...vaultMetaColumns(approach === 'data_vault'));
+      if (approach === 'data_vault_2') cols.splice(1, 0, makeColumn({ name: 'hashdiff', logicalType: 'string', role: 'hashdiff', description: 'Hash of all descriptive attributes, used to detect changes.' }));
+      break;
+    case 'pit':
+      cols.push(makeColumn({ name: 'snapshot_date', logicalType: 'date', role: 'load_date', description: 'Snapshot date of the PIT row.' }));
+      break;
+    case 'reference':
+      if (vault) {
+        cols.push(makeColumn({ name: `${base}_code`, logicalType: 'string', role: 'business_key' }));
+      } else {
+        cols.push(makeColumn({ name: `${base}_id`, logicalType: 'integer', role: 'surrogate_key' }));
+        cols.push(makeColumn({ name: `${base}_code`, logicalType: 'string', role: 'natural_key' }));
+      }
+      cols.push(makeColumn({ name: `${base}_name`, logicalType: 'string' }));
+      break;
+    case 'entity':
+      cols.push(makeColumn({ name: `${base}_id`, logicalType: 'bigint', role: 'surrogate_key' }));
+      cols.push(...auditColumns());
+      break;
+    case 'wide':
+      cols.push(makeColumn({ name: `${base}_id`, logicalType: 'string', role: 'natural_key' }));
+      break;
   }
-  if (kind === 'dimension') cols.push(makeColumn({ name: `${base}_id`, logicalType: 'string', role: 'natural_key', nullable: false }));
-  if (kind === 'bridge') {
-    cols.push(makeColumn({ name: 'group_key', logicalType: 'bigint', role: 'foreign_key', nullable: false }));
-    cols.push(makeColumn({ name: 'member_key', logicalType: 'bigint', role: 'foreign_key', nullable: false }));
-    cols.push(makeColumn({ name: 'weighting_factor', logicalType: 'decimal', precision: 9, scale: 6, role: 'measure', additivity: 'additive', nullable: true }));
-  }
-  if (kind === 'staging') cols.push(makeColumn({ name: 'source_id', logicalType: 'string', role: 'natural_key', nullable: false }));
   const t = makeTable(kind, name, schema, cols);
   if (kind === 'dimension') t.physical.snowflake.surrogateKeyStrategy = 'autoincrement';
   return t;
@@ -215,13 +274,19 @@ export function connectTables(p: Project, req: ConnectRequest): ConnectResult {
       toTable = src; toCol = srcCol; fromTable = tgt; fromCol = undefined;
     } else {
       const pk = primaryKeyColumns(tgt)[0];
-      if (!pk) return { ok: false, error: `${tgt.name} has no surrogate key to reference.` };
+      if (!pk) return { ok: false, error: `${tgt.name} has no key to reference.` };
       fromTable = src; fromCol = srcCol; toTable = tgt; toCol = pk;
     }
+  } else if (isParentKind(src.kind) && isChildKind(tgt.kind)) {
+    // Header to header from a parent (dimension, hub, …) onto a child (fact, satellite, …):
+    // the child references the parent.
+    const pk = primaryKeyColumns(src)[0];
+    if (!pk) return { ok: false, error: `${src.name} has no key to reference.` };
+    fromTable = tgt; toTable = src; toCol = pk; fromCol = undefined;
   } else {
-    // Header to header: source references target's SK.
+    // Header to header: source references target's key.
     const pk = primaryKeyColumns(tgt)[0];
-    if (!pk) return { ok: false, error: `${tgt.name} has no surrogate key to reference.` };
+    if (!pk) return { ok: false, error: `${tgt.name} has no key to reference.` };
     fromTable = src; toTable = tgt; toCol = pk; fromCol = undefined;
   }
 
@@ -251,7 +316,7 @@ export function connectTables(p: Project, req: ConnectRequest): ConnectResult {
       createdColumnId = fk.id;
       fromCol = fk;
       const cols = [...fromTable.columns];
-      const lastKeyIdx = findLastIndex(cols, (c) => c.role === 'surrogate_key' || c.role === 'foreign_key');
+      const lastKeyIdx = findLastIndex(cols, (c) => isIdentifierRole(c.role) || c.role === 'foreign_key');
       cols.splice(lastKeyIdx + 1, 0, fk);
       const updated: Table = { ...fromTable, columns: cols };
       project = { ...project, tables: project.tables.map((t) => (t.id === updated.id ? updated : t)) };
@@ -285,6 +350,16 @@ export function connectTables(p: Project, req: ConnectRequest): ConnectResult {
   };
   project = { ...project, relationships: [...project.relationships, rel] };
   return { ok: true, project, relationship: rel, createdColumnId };
+}
+
+/** Kinds that are usually referenced by others. */
+function isParentKind(k: TableKind): boolean {
+  return k === 'dimension' || k === 'hub' || k === 'reference';
+}
+
+/** Kinds that usually hold the foreign keys. */
+function isChildKind(k: TableKind): boolean {
+  return k === 'fact' || k === 'link' || k === 'satellite' || k === 'pit' || k === 'bridge';
 }
 
 function suggestRoleName(fkName: string, toTableName: string): string {

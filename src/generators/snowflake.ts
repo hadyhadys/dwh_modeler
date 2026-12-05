@@ -3,7 +3,7 @@
  */
 import type { Column, LogicalType, Project, Table } from '../domain/types.ts';
 import type { GenerateOptions } from './common.ts';
-import { alignDefs, colsByIds, foreignKeys, kindLabel, oneLine, orderedTables, pkColumns, sqlQuoteDoubled } from './common.ts';
+import { alignDefs, grainOf, colsByIds, foreignKeys, kindLabel, oneLine, orderedTables, pkColumns, sqlQuoteDoubled } from './common.ts';
 
 export function snowflakeType(c: Pick<Column, 'logicalType' | 'precision' | 'scale'>): string {
   const map: Record<LogicalType, string> = {
@@ -46,7 +46,7 @@ export function generateSnowflake(p: Project, opts: GenerateOptions = {}): strin
     const sk = pks.length === 1 && (pks[0].logicalType === 'integer' || pks[0].logicalType === 'bigint') ? pks[0] : undefined;
 
     out.push(`-- ${t.name} (${kindLabel(t)})`);
-    if (t.kind === 'fact' && t.fact.grain.trim()) out.push(`-- Grain: ${oneLine(t.fact.grain)}`);
+    if (grainOf(t)) out.push(`-- Grain: ${grainOf(t)}`);
     if (sk && strategy === 'sequence') {
       out.push(`CREATE SEQUENCE IF NOT EXISTS ${sequenceName(t, sk)} START = 1 INCREMENT = 1;`);
     }

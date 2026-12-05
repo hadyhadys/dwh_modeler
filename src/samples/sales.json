@@ -6,11 +6,20 @@
   "createdAt": "2026-01-01T00:00:00.000Z",
   "updatedAt": "2026-01-01T00:00:00.000Z",
   "settings": {
+    "workload": "olap",
+    "modelingApproach": "kimball",
     "namingConvention": {
       "factPrefix": "fact_",
       "dimensionPrefix": "dim_",
       "bridgePrefix": "bridge_",
       "stagingPrefix": "stg_",
+      "hubPrefix": "hub_",
+      "linkPrefix": "link_",
+      "satellitePrefix": "sat_",
+      "pitPrefix": "pit_",
+      "referencePrefix": "ref_",
+      "entityPrefix": "",
+      "widePrefix": "obt_",
       "enforceSnakeCase": true
     },
     "defaultDialect": "snowflake",
@@ -225,6 +234,12 @@
           "formatVersion": "2",
           "upsertEnabled": false,
           "extraProperties": []
+        },
+        "postgres": {
+          "identity": true
+        },
+        "mysql": {
+          "autoIncrement": true
         }
       }
     },
@@ -354,6 +369,12 @@
           "formatVersion": "2",
           "upsertEnabled": false,
           "extraProperties": []
+        },
+        "postgres": {
+          "identity": true
+        },
+        "mysql": {
+          "autoIncrement": true
         }
       }
     },
@@ -525,6 +546,12 @@
           "formatVersion": "2",
           "upsertEnabled": false,
           "extraProperties": []
+        },
+        "postgres": {
+          "identity": true
+        },
+        "mysql": {
+          "autoIncrement": true
         }
       }
     },
@@ -703,6 +730,12 @@
               "value": "true"
             }
           ]
+        },
+        "postgres": {
+          "identity": true
+        },
+        "mysql": {
+          "autoIncrement": true
         }
       }
     },
@@ -858,6 +891,12 @@
           "formatVersion": "2",
           "upsertEnabled": true,
           "extraProperties": []
+        },
+        "postgres": {
+          "identity": true
+        },
+        "mysql": {
+          "autoIncrement": true
         }
       }
     },
@@ -993,6 +1032,12 @@
           "formatVersion": "2",
           "upsertEnabled": true,
           "extraProperties": []
+        },
+        "postgres": {
+          "identity": true
+        },
+        "mysql": {
+          "autoIncrement": true
         }
       }
     },
@@ -1120,6 +1165,12 @@
           "formatVersion": "2",
           "upsertEnabled": true,
           "extraProperties": []
+        },
+        "postgres": {
+          "identity": true
+        },
+        "mysql": {
+          "autoIncrement": true
         }
       }
     }

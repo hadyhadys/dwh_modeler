@@ -4,7 +4,7 @@
 import type { Project, TableKind } from '../domain/types.ts';
 import { displayType } from '../domain/model.ts';
 import type { GenerateOptions } from './common.ts';
-import { foreignKeys, oneLine, orderedTables } from './common.ts';
+import { foreignKeys, grainOf, oneLine, orderedTables } from './common.ts';
 
 export interface DictionaryRow {
   tableId: string;
@@ -57,7 +57,7 @@ export function dictionaryMarkdown(p: Project, rows: DictionaryRow[] = dictionar
     if (!t) continue;
     out.push(`## ${t.schema ? t.schema + '.' : ''}${t.name}`, '');
     out.push(`**Kind:** ${t.kind}${t.kind === 'fact' ? ` (${t.fact.factType.replace(/_/g, ' ')})` : ''}${t.kind === 'dimension' ? ` (SCD${t.dimension.scdType})` : ''}  `);
-    if (t.kind === 'fact' && t.fact.grain.trim()) out.push(`**Grain:** ${oneLine(t.fact.grain)}  `);
+    if (grainOf(t)) out.push(`**Grain:** ${grainOf(t)}  `);
     if (t.description.trim()) out.push(`**Description:** ${oneLine(t.description)}  `);
     out.push('');
     out.push('| Column | Type | Role | Nullable | PII | References | Description |');

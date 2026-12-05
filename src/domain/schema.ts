@@ -12,9 +12,11 @@ import {
   DLC_TRANSFORMS,
   FACT_TYPES,
   LOGICAL_TYPES,
+  MODELING_APPROACHES,
   SCHEMA_VERSION,
   SF_SURROGATE_STRATEGIES,
   TABLE_KINDS,
+  WORKLOADS,
 } from './types.ts';
 import { DEFAULT_NAMING, defaultPhysical } from './model.ts';
 
@@ -49,6 +51,8 @@ const physicalSchema = z.object({
     upsertEnabled: z.boolean().default(false),
     extraProperties: z.array(z.object({ key: z.string(), value: z.string() })).default([]),
   }),
+  postgres: z.object({ identity: z.boolean().default(true) }).default({ identity: true }),
+  mysql: z.object({ autoIncrement: z.boolean().default(true) }).default({ autoIncrement: true }),
 });
 
 const tableSchema = z.object({
@@ -88,12 +92,21 @@ export const projectSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   settings: z.object({
+    workload: z.enum(WORKLOADS).default('olap'),
+    modelingApproach: z.enum(MODELING_APPROACHES).default('kimball'),
     namingConvention: z
       .object({
         factPrefix: z.string(),
         dimensionPrefix: z.string(),
         bridgePrefix: z.string(),
         stagingPrefix: z.string(),
+        hubPrefix: z.string().default(DEFAULT_NAMING.hubPrefix),
+        linkPrefix: z.string().default(DEFAULT_NAMING.linkPrefix),
+        satellitePrefix: z.string().default(DEFAULT_NAMING.satellitePrefix),
+        pitPrefix: z.string().default(DEFAULT_NAMING.pitPrefix),
+        referencePrefix: z.string().default(DEFAULT_NAMING.referencePrefix),
+        entityPrefix: z.string().default(DEFAULT_NAMING.entityPrefix),
+        widePrefix: z.string().default(DEFAULT_NAMING.widePrefix),
         enforceSnakeCase: z.boolean(),
       })
       .default({ ...DEFAULT_NAMING }),
